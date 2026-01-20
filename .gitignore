@@ -117,3 +117,19 @@ app.*.symbols
 !**/ios/**/default.perspectivev3
 !/packages/flutter_tools/test/data/dart_dependencies_test/**/.packages
 !/dev/ci/**/Gemfile.lock
+
+# Secrets and local overrides
+.env
+.env.*
+*.secret
+**/secrets.*
+**/local.properties
+**/private_keys.*
+**/service-account*.json
+**/*GoogleService-Info.plist
+**/GoogleService-Info.plist
+**/FirebaseOptions.*
+**/*.xcconfig
+!ios/Flutter/Debug.xcconfig
+!ios/Flutter/Release.xcconfig
+!ios/Flutter/Generated.xcconfig
