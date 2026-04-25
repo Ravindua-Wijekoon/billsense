@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,10 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'email_cleaner.dart';
+import 'export_service.dart';
+import 'export_summary_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -304,7 +309,8 @@ class _SignInScreenState extends State<SignInScreen> {
     if (account == null) {
       setState(() {
         _isConnecting = false;
-        _errorMessage = 'Sign-in was cancelled.';
+        _errorMessage =
+            'Sign-in was cancelled or Gmail access was not granted.';
       });
       return;
     }
@@ -554,6 +560,8 @@ class _EmailListScreenState extends State<EmailListScreen> {
   String? _errorMessage;
   List<EmailMessage> _messages = [];
   Timer? _refreshTimer;
+  int _loadedCount = 0;
+  int _totalCount = 0;
 
   @override
   void initState() {
@@ -575,10 +583,20 @@ class _EmailListScreenState extends State<EmailListScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _loadedCount = 0;
+      _totalCount = 0;
     });
 
     try {
-      final messages = await widget.gmailService.fetchLatest();
+      final messages = await widget.gmailService.fetchLatest(
+        onProgress: (loaded, total) {
+          if (!mounted) return;
+          setState(() {
+            _loadedCount = loaded;
+            _totalCount = total;
+          });
+        },
+      );
       if (!mounted) return;
       setState(() {
         _messages = messages;
@@ -603,6 +621,13 @@ class _EmailListScreenState extends State<EmailListScreen> {
     try {
       final messages = await widget.gmailService.refresh(
         showNotifications: showNotifications,
+        onProgress: (loaded, total) {
+          if (!mounted) return;
+          setState(() {
+            _loadedCount = loaded;
+            _totalCount = total;
+          });
+        },
       );
       if (!mounted) return;
       setState(() {
@@ -629,12 +654,100 @@ class _EmailListScreenState extends State<EmailListScreen> {
     );
   }
 
+  Future<void> _exportDatasets() async {
+    // Capture before any await to avoid BuildContext-across-async-gap lint.
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+
+    // Confirm export intent before writing dataset files.
+    final total = _messages.length;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Export Dataset'),
+        content: Text(
+          'This will export $total emails as two dataset versions to your Downloads folder.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Export Both'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    // Show a non-dismissible progress dialog while writing large datasets.
+    if (mounted) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 20),
+              Text('Exporting…'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    try {
+      final exportService = ExportService();
+      final result = await exportService.exportDatasets(
+        emails: _messages
+            .map(
+              (message) => ExportEmail(
+                id: message.id,
+                subject: message.subject,
+                bodyText: message.bodyPlain,
+                fromEmail: message.fromEmail,
+                receivedAt: message.receivedAt,
+              ),
+            )
+            .toList(),
+      );
+
+      nav.pop(); // dismiss progress dialog
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Exported $total emails → A_raw: ${result.fileA} B_public: ${result.fileB}',
+          ),
+        ),
+      );
+      nav.push(
+        MaterialPageRoute(
+          builder: (context) => ExportSummaryScreen(result: result),
+        ),
+      );
+    } catch (error) {
+      nav.pop(); // dismiss progress dialog
+      messenger.showSnackBar(
+        SnackBar(content: Text('Export failed: ${error.toString()}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inbox'),
         actions: [
+          IconButton(
+            tooltip: 'Export dataset',
+            onPressed: _exportDatasets,
+            icon: const Icon(Icons.download_rounded),
+          ),
           IconButton(
             tooltip: 'Sign out',
             onPressed: _signOut,
@@ -643,7 +756,21 @@ class _EmailListScreenState extends State<EmailListScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text(
+                    _totalCount > 0
+                        ? 'Loading $_loadedCount / $_totalCount emails…'
+                        : 'Fetching email list…',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
+              ),
+            )
           : RefreshIndicator(
               onRefresh: () => _refreshMessages(showNotifications: true),
               child: ListView.separated(
@@ -836,19 +963,23 @@ class GmailService {
   GmailService({required NotificationService notificationService})
       : _notificationService = notificationService;
 
+  static const List<String> _gmailScopes = [
+    gmail.GmailApi.gmailReadonlyScope,
+  ];
+
   final GoogleSignIn _googleSignIn = GoogleSignIn(
-    scopes: [gmail.GmailApi.gmailReadonlyScope],
+    scopes: _gmailScopes,
   );
   final NotificationService _notificationService;
   GoogleSignInAccount? _account;
 
   Future<GoogleSignInAccount?> signInSilently() async {
-    _account = await _googleSignIn.signInSilently();
+    _account = await _ensureAccount(interactive: false);
     return _account;
   }
 
   Future<GoogleSignInAccount?> signIn() async {
-    _account = await _googleSignIn.signIn();
+    _account = await _ensureAccount(interactive: true);
     return _account;
   }
 
@@ -857,10 +988,33 @@ class GmailService {
     await _googleSignIn.signOut();
   }
 
-  Future<List<EmailMessage>> fetchLatest() async {
-    final account = _account ?? await _googleSignIn.signInSilently();
+  Future<GoogleSignInAccount?> _ensureAccount({
+    required bool interactive,
+  }) async {
+    final account = _account ??
+        (interactive
+            ? await _googleSignIn.signIn()
+            : await _googleSignIn.signInSilently());
+    if (account == null) return null;
+
+    // Request required scopes explicitly to avoid platform-specific crashes.
+    final granted = await _googleSignIn.requestScopes(_gmailScopes);
+    if (!granted) {
+      return null;
+    }
+
+    _account = account;
+    return account;
+  }
+
+  Future<List<EmailMessage>> fetchLatest({
+    void Function(int loaded, int total)? onProgress,
+  }) async {
+    final account = await _ensureAccount(interactive: false);
     if (account == null) {
-      throw StateError('No Google account signed in');
+      throw StateError(
+        'Gmail permission required. Please sign out and reconnect.',
+      );
     }
 
     final headers = await account.authHeaders;
@@ -868,32 +1022,56 @@ class GmailService {
     final gmailApi = gmail.GmailApi(authClient);
 
     try {
-      final response = await gmailApi.users.messages.list(
-        'me',
-        maxResults: 50,
-        labelIds: ['INBOX'],
-      );
-
-      final messages = <EmailMessage>[];
-      final list = response.messages ?? [];
-      for (final messageRef in list) {
-        final messageId = messageRef.id;
-        if (messageId == null) continue;
-        final message = await gmailApi.users.messages.get(
+      // Collect up to 1500 most-recent message IDs via pagination.
+      const maxEmails = 1500;
+      final messageIds = <String>[];
+      String? pageToken;
+      do {
+        final remaining = maxEmails - messageIds.length;
+        final response = await gmailApi.users.messages.list(
           'me',
-          messageId,
-          format: 'full',
+          maxResults: remaining.clamp(1, 500),
+          labelIds: ['INBOX'],
+          pageToken: pageToken,
         );
-        messages.add(EmailMessage.fromGmail(message));
+        for (final ref in response.messages ?? []) {
+          if (ref.id != null) messageIds.add(ref.id!);
+        }
+        pageToken = response.nextPageToken;
+      } while (pageToken != null &&
+          pageToken.isNotEmpty &&
+          messageIds.length < maxEmails);
+
+      // Fetch message details concurrently in batches of 10.
+      const chunkSize = 10;
+      final messages = <EmailMessage>[];
+      for (int i = 0; i < messageIds.length; i += chunkSize) {
+        final chunk = messageIds.sublist(
+          i,
+          min(i + chunkSize, messageIds.length),
+        );
+        final results = await Future.wait(
+          chunk.map(
+            (id) => gmailApi.users.messages.get('me', id, format: 'full'),
+          ),
+        );
+        for (final msg in results) {
+          messages.add(EmailMessage.fromGmail(msg));
+        }
+        onProgress?.call(messages.length, messageIds.length);
       }
+
       return messages;
     } finally {
       authClient.close();
     }
   }
 
-  Future<List<EmailMessage>> refresh({required bool showNotifications}) async {
-    final messages = await fetchLatest();
+  Future<List<EmailMessage>> refresh({
+    required bool showNotifications,
+    void Function(int loaded, int total)? onProgress,
+  }) async {
+    final messages = await fetchLatest(onProgress: onProgress);
     if (showNotifications) {
       await _notificationService.notifyNewMessages(messages);
     }
@@ -986,8 +1164,9 @@ class EmailMessage {
     final fromHeader = _headerValue(headers, 'From') ?? '';
     final parsedFrom = parseFromHeader(fromHeader);
     final receivedAt = parseMessageDate(message, headers);
-    final bodyPlain = extractPlainText(message.payload) ??
+    final rawBody = extractPlainText(message.payload) ??
         '(No plain text body found in this message.)';
+    final bodyPlain = stripForwardingHeader(rawBody);
 
     return EmailMessage(
       id: message.id ?? '',
