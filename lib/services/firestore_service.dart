@@ -96,6 +96,38 @@ class FirestoreService {
     return snap.docs.map(SubscriptionEvent.fromFirestore).toList();
   }
 
+  // ── users collection ──────────────────────────────────────────────────────
+
+  Future<bool> hasCompletedOnboarding(String userId) async {
+    try {
+      final doc = await _db.collection('users').doc(userId).get();
+      if (!doc.exists) return false;
+      return (doc.data()?['onboarding_completed'] as bool?) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>?> getUserProfile(String userId) async {
+    try {
+      final doc = await _db.collection('users').doc(userId).get();
+      return doc.exists ? doc.data() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── notifications collection ───────────────────────────────────────────────
+
+  Stream<int> unreadNotificationCount(String userId) {
+    return _db
+        .collection('notifications')
+        .where('user_id', isEqualTo: userId)
+        .where('status', isEqualTo: 'pending')
+        .snapshots()
+        .map((s) => s.docs.length);
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   String _buildDocId(String userId, String service, String plan) {

@@ -52,6 +52,18 @@ class SyncProgress {
   final bool apiUnavailable;
 }
 
+class SilentSyncResult {
+  const SilentSyncResult({
+    required this.emailsChecked,
+    required this.subscriptionsFound,
+    this.error,
+  });
+
+  final int emailsChecked;
+  final int subscriptionsFound;
+  final String? error;
+}
+
 class SyncService {
   static const _lastSyncKey = 'last_sync_timestamp';
   static const _maxEmails = 100;
@@ -246,6 +258,108 @@ class SyncService {
       isComplete: true,
       apiUnavailable: apiErrors > 0,
     );
+  }
+
+  /// Runs the full sync pipeline silently (no UI stream).
+  /// Used for automatic background polling.
+  Future<SilentSyncResult> silentSync({
+    required GoogleSignInAccount account,
+    required String userId,
+  }) async {
+    try {
+      await _classifier.initialize();
+
+      final headers = await account.authHeaders;
+      final authClient = _AuthClient(headers);
+      final gmailApi = gmail.GmailApi(authClient);
+
+      List<String> messageIds;
+      try {
+        messageIds = await _fetchMessageIds(gmailApi, userId, false);
+      } finally {
+        authClient.close();
+      }
+
+      if (messageIds.isEmpty) {
+        return const SilentSyncResult(emailsChecked: 0, subscriptionsFound: 0);
+      }
+
+      final headers2 = await account.authHeaders;
+      final authClient2 = _AuthClient(headers2);
+      final gmailApi2 = gmail.GmailApi(authClient2);
+
+      int subscriptionsFound = 0;
+
+      try {
+        for (int i = 0; i < messageIds.length; i += _chunkSize) {
+          final chunk = messageIds.sublist(
+            i,
+            min(i + _chunkSize, messageIds.length),
+          );
+
+          final messages = await Future.wait(
+            chunk.map((id) =>
+                gmailApi2.users.messages.get('me', id, format: 'full')),
+          );
+
+          for (final msg in messages) {
+            final subject =
+                _headerValue(msg.payload?.headers ?? [], 'Subject') ?? '';
+            final body = _extractBody(msg.payload) ?? '';
+            final emailText = 'SUBJECT: $subject\n$body';
+
+            final isSubscription = await _classifier.isSubscription(emailText);
+            if (!isSubscription) continue;
+
+            final sanitized = _sanitizer.sanitize(emailText);
+
+            ExtractionResult extraction;
+            try {
+              extraction = await _extractor.extract(
+                sanitizedText: sanitized,
+                originalSubject: subject,
+              );
+            } on ApiUnavailableException {
+              continue;
+            }
+
+            if (!extraction.hasServiceName) continue;
+
+            try {
+              await Future.wait([
+                _firestore.upsertSubscription(
+                  userId: userId,
+                  extraction: extraction,
+                  emailId: msg.id ?? '',
+                ),
+                _firestore.addEvent(
+                  userId: userId,
+                  extraction: extraction,
+                  emailId: msg.id ?? '',
+                ),
+              ]);
+              subscriptionsFound++;
+            } catch (_) {}
+          }
+        }
+      } finally {
+        authClient2.close();
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastSyncKey, DateTime.now().toIso8601String());
+
+      return SilentSyncResult(
+        emailsChecked: messageIds.length,
+        subscriptionsFound: subscriptionsFound,
+      );
+    } catch (e) {
+      return SilentSyncResult(
+        emailsChecked: 0,
+        subscriptionsFound: 0,
+        error: e.toString(),
+      );
+    }
   }
 
   Future<List<String>> _fetchMessageIds(

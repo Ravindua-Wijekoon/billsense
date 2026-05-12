@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
@@ -6,17 +7,18 @@ import 'package:shimmer/shimmer.dart';
 import '../models/subscription.dart';
 import '../services/firestore_service.dart';
 import 'subscription_detail_screen.dart';
-import 'sync_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     required this.account,
     required this.userId,
+    this.onSyncNow,
   });
 
   final GoogleSignInAccount account;
   final String userId;
+  final Future<void> Function()? onSyncNow;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -26,6 +28,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _firestore = FirestoreService();
   List<Subscription>? _subscriptions;
   String? _error;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -36,107 +39,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _load() async {
     try {
       final subs = await _firestore.getSubscriptions(widget.userId);
-      if (!mounted) { return; }
+      if (!mounted) return;
       setState(() {
         _subscriptions = subs;
         _error = null;
       });
     } catch (e) {
-      if (!mounted) { return; }
+      if (!mounted) return;
       setState(() => _error = e.toString());
     }
   }
 
-  void _startSync({bool fullSync = false}) {
-    Navigator.of(context)
-        .push(MaterialPageRoute(
-          builder: (_) => SyncScreen(
-            account: widget.account,
-            userId: widget.userId,
-            fullSync: fullSync,
-          ),
-        ))
-        .then((_) => _load());
+  Future<void> _startSync() async {
+    if (_syncing || widget.onSyncNow == null) return;
+    setState(() => _syncing = true);
+    await widget.onSyncNow!();
+    await _load();
+    if (mounted) setState(() => _syncing = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final subs = _subscriptions;
 
-    return Scaffold(
-      backgroundColor: theme.colorScheme.surfaceContainerLowest,
-      appBar: AppBar(
-        title: Text(
-          'BillSense',
-          style: theme.textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert),
-            onSelected: (v) {
-              if (v == 'full') { _startSync(fullSync: true); }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'full',
-                child: Text('Full re-sync'),
-              ),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _startSync,
-        icon: const Icon(Icons.sync),
-        label: const Text('Sync emails'),
-      ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: subs == null && _error == null
-            ? _shimmerList()
-            : _error != null
-                ? _errorView(_error!)
-                : subs!.isEmpty
-                    ? _emptyView()
-                    : _content(subs),
-      ),
-    );
-  }
+    if (subs == null && _error == null) return _shimmerView();
+    if (_error != null) return _errorView(_error!);
+    if (subs!.isEmpty) return _emptyView();
 
-  Widget _content(List<Subscription> subs) {
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
-        SliverToBoxAdapter(child: _summaryCards(subs)),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-          sliver: SliverList.separated(
-            itemCount: subs.length,
-            separatorBuilder: (_, gap) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => _SubscriptionCard(
-              sub: subs[i],
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SubscriptionDetailScreen(
-                    subscription: subs[i],
-                    userId: widget.userId,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _summaryCards(List<Subscription> subs) {
     final totalMonthly = subs
-        .where((s) => s.currency != null)
-        .fold<double>(0, (sum, s) => sum + (s.amountDouble ?? 0));
-
+        .where((s) => s.amountDouble != null)
+        .fold<double>(0, (sum, s) => sum + s.amountDouble!);
     final upcomingCount = subs.where((s) => s.isUpcomingRenewal).length;
     final failedCount = subs.where((s) => s.isPaymentFailed).length;
     final currency = subs
@@ -145,198 +77,508 @@ class _DashboardScreenState extends State<DashboardScreen> {
         .toSet()
         .join('/');
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Overview',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _SummaryTile(
-                  label: 'Active',
-                  value: '${subs.length}',
-                  icon: Icons.subscriptions_rounded,
-                  color: Theme.of(context).colorScheme.primary,
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        color: const Color(0xFF1D4ED8),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            // ── Gradient header + stats card ─────────────────────────────────
+            SliverToBoxAdapter(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // Gradient background
+                  Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(0xFF0F172A),
+                          Color(0xFF1E3A8A),
+                          Color(0xFF1D4ED8),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          top: -40,
+                          right: -40,
+                          child: Container(
+                            width: 200,
+                            height: 200,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.05),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          bottom: 0,
+                          left: -20,
+                          child: Container(
+                            width: 120,
+                            height: 120,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.04),
+                            ),
+                          ),
+                        ),
+                        SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            // Extra 60px at bottom to make room for stats card
+                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 76),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.15),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.white.withValues(alpha: 0.25),
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          (widget.account.displayName ?? 'U')[0].toUpperCase(),
+                                          style: GoogleFonts.spaceGrotesk(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 16,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Good day,',
+                                          style: GoogleFonts.spaceGrotesk(
+                                            fontSize: 11,
+                                            color: Colors.white.withValues(alpha: 0.6),
+                                          ),
+                                        ),
+                                        Text(
+                                          widget.account.displayName?.split(' ').first ?? 'there',
+                                          style: GoogleFonts.spaceGrotesk(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const Spacer(),
+                                    GestureDetector(
+                                      onTap: _syncing ? null : _startSync,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(20),
+                                          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            _syncing
+                                                ? const SizedBox(
+                                                    width: 14,
+                                                    height: 14,
+                                                    child: CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                                  )
+                                                : const Icon(Icons.sync_rounded, color: Colors.white, size: 14),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              _syncing ? 'Syncing…' : 'Sync',
+                                              style: GoogleFonts.spaceGrotesk(
+                                                color: Colors.white,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 28),
+                                Text(
+                                  'Monthly Spend',
+                                  style: GoogleFonts.spaceGrotesk(
+                                    fontSize: 12,
+                                    color: Colors.white.withValues(alpha: 0.6),
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      totalMonthly > 0
+                                          ? NumberFormat.currency(
+                                                  symbol: currency.isNotEmpty ? '$currency ' : '\$',
+                                                  decimalDigits: 2)
+                                              .format(totalMonthly)
+                                          : '—',
+                                      style: GoogleFonts.spaceGrotesk(
+                                        fontSize: 42,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                        height: 1,
+                                        letterSpacing: -1,
+                                      ),
+                                    ),
+                                    if (totalMonthly > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 6, left: 6),
+                                        child: Text(
+                                          '/ mo',
+                                          style: GoogleFonts.spaceGrotesk(
+                                            fontSize: 15,
+                                            color: Colors.white.withValues(alpha: 0.45),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '${subs.length} subscription${subs.length == 1 ? '' : 's'} tracked',
+                                    style: GoogleFonts.spaceGrotesk(
+                                      fontSize: 12,
+                                      color: Colors.white.withValues(alpha: 0.8),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Stats card — positioned to hang below the gradient
+                  Positioned(
+                    bottom: -44,
+                    left: 20,
+                    right: 20,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 18),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.09),
+                            blurRadius: 24,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          _StatItem(
+                            label: 'Active',
+                            value: '${subs.length}',
+                            color: const Color(0xFF1D4ED8),
+                            icon: Icons.credit_card_rounded,
+                          ),
+                          Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
+                          _StatItem(
+                            label: 'Renewing',
+                            value: '$upcomingCount',
+                            color: const Color(0xFFD97706),
+                            icon: Icons.calendar_month_rounded,
+                          ),
+                          Container(width: 1, height: 36, color: const Color(0xFFE2E8F0)),
+                          _StatItem(
+                            label: 'Failed',
+                            value: '$failedCount',
+                            color: const Color(0xFFDC2626),
+                            icon: Icons.error_outline_rounded,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Spacer to account for the stats card overflow
+            const SliverToBoxAdapter(child: SizedBox(height: 60)),
+
+            // ── Section header ───────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 20, 12),
+                child: Row(
+                  children: [
+                    Text(
+                      'Subscriptions',
+                      style: GoogleFonts.spaceGrotesk(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const Spacer(),
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz_rounded,
+                          color: Color(0xFF94A3B8)),
+                      onSelected: (v) {
+                        if (v == 'full') _startSync();
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'full',
+                          child: Text('Full re-sync'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SummaryTile(
-                  label: 'Monthly',
-                  value: totalMonthly > 0
-                      ? '${NumberFormat.compact().format(totalMonthly)} $currency'
-                      : '—',
-                  icon: Icons.payments_rounded,
-                  color: Colors.green.shade600,
+            ),
+
+            // ── Subscription list ────────────────────────────────────────────
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+              sliver: SliverList.separated(
+                itemCount: subs.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (_, i) => _SubscriptionCard(
+                  sub: subs[i],
+                  index: i,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => SubscriptionDetailScreen(
+                        subscription: subs[i],
+                        userId: widget.userId,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _SummaryTile(
-                  label: 'Renewing soon',
-                  value: '$upcomingCount',
-                  icon: Icons.event_rounded,
-                  color: Colors.orange.shade600,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SummaryTile(
-                  label: 'Failed payments',
-                  value: '$failedCount',
-                  icon: Icons.warning_amber_rounded,
-                  color: Colors.red.shade600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Subscriptions',
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _shimmerList() {
-    return Shimmer.fromColors(
-      baseColor: Colors.grey.shade300,
-      highlightColor: Colors.grey.shade100,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: 5,
-        itemBuilder: (_, idx) => Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          height: 100,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
+  Widget _shimmerView() {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: Shimmer.fromColors(
+        baseColor: const Color(0xFFE2E8F0),
+        highlightColor: const Color(0xFFF8FAFC),
+        child: Column(
+          children: [
+            Container(height: 240, color: Colors.white),
+            const SizedBox(height: 16),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: 5,
+                itemBuilder: (_, _) => Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  height: 80,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   Widget _emptyView() {
-    return ListView(
-      padding: const EdgeInsets.all(40),
-      children: [
-        const SizedBox(height: 60),
-        Icon(Icons.inbox_rounded,
-            size: 64, color: Theme.of(context).colorScheme.outline),
-        const SizedBox(height: 16),
-        Text(
-          'No subscriptions yet',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .titleMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(48),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 96,
+                height: 96,
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xFF1D4ED8), Color(0xFF60A5FA)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.inbox_rounded,
+                    size: 44, color: Colors.white),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'No subscriptions yet',
+                style: GoogleFonts.spaceGrotesk(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Tap Sync to scan your Gmail inbox for billing emails.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.spaceGrotesk(
+                  fontSize: 14,
+                  color: const Color(0xFF94A3B8),
+                  height: 1.6,
+                ),
+              ),
+              const SizedBox(height: 32),
+              FilledButton.icon(
+                onPressed: (_syncing || widget.onSyncNow == null) ? null : _startSync,
+                icon: _syncing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.sync_rounded, size: 18),
+                label: Text(_syncing ? 'Syncing…' : 'Sync emails'),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          'Tap Sync emails to scan your Gmail inbox for billing emails.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: Theme.of(context).colorScheme.outline),
-        ),
-      ],
+      ),
     );
   }
 
   Widget _errorView(String error) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const SizedBox(height: 60),
-        const Icon(Icons.cloud_off_rounded, size: 56, color: Colors.redAccent),
-        const SizedBox(height: 16),
-        Text(
-          'Could not load subscriptions',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 8),
-        Text(error,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.grey, fontSize: 12)),
-        const SizedBox(height: 20),
-        Center(
-          child: FilledButton.tonal(
-            onPressed: _load,
-            child: const Text('Retry'),
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(40),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 80,
+                height: 80,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.cloud_off_rounded,
+                    size: 38, color: Color(0xFFDC2626)),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Could not load subscriptions',
+                style: GoogleFonts.spaceGrotesk(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.spaceGrotesk(
+                  fontSize: 12,
+                  color: const Color(0xFF94A3B8),
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.tonal(
+                onPressed: _load,
+                child: const Text('Retry'),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
 
-class _SummaryTile extends StatelessWidget {
-  const _SummaryTile({
+// ── Stat item ────────────────────────────────────────────────────────────────
+
+class _StatItem extends StatelessWidget {
+  const _StatItem({
     required this.label,
     required this.value,
-    required this.icon,
     required this.color,
+    required this.icon,
   });
 
   final String label;
   final String value;
-  final IconData icon;
   final Color color;
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: Theme.of(context).colorScheme.outlineVariant,
-          width: 0.8,
-        ),
-      ),
+    return Expanded(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(height: 8),
+          Icon(icon, size: 18, color: color),
+          const SizedBox(height: 5),
           Text(
             value,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
+            style: GoogleFonts.spaceGrotesk(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: color,
+              height: 1,
+            ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           Text(
             label,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.outline),
+            style: GoogleFonts.spaceGrotesk(
+              fontSize: 11,
+              color: const Color(0xFF94A3B8),
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -344,93 +586,139 @@ class _SummaryTile extends StatelessWidget {
   }
 }
 
+// ── Subscription card ─────────────────────────────────────────────────────────
+
+const _avatarColors = [
+  Color(0xFF1D4ED8),
+  Color(0xFF7C3AED),
+  Color(0xFF059669),
+  Color(0xFFD97706),
+  Color(0xFFDC2626),
+  Color(0xFF0369A1),
+  Color(0xFFBE185D),
+  Color(0xFF0891B2),
+];
+
 class _SubscriptionCard extends StatelessWidget {
-  const _SubscriptionCard({required this.sub, required this.onTap});
+  const _SubscriptionCard({
+    required this.sub,
+    required this.index,
+    required this.onTap,
+  });
+
   final Subscription sub;
+  final int index;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
+    final avatarColor = _avatarColors[index % _avatarColors.length];
+    final initial = sub.serviceName.isNotEmpty
+        ? sub.serviceName[0].toUpperCase()
+        : '?';
+
+    return GestureDetector(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
+          color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant,
-            width: 0.8,
-          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           children: [
+            // Colored avatar
             Container(
-              width: 44,
-              height: 44,
+              width: 46,
+              height: 46,
               decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+                gradient: LinearGradient(
+                  colors: [
+                    avatarColor,
+                    avatarColor.withValues(alpha: 0.75),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(14),
               ),
               child: Center(
                 child: Text(
-                  sub.serviceName.isNotEmpty
-                      ? sub.serviceName[0].toUpperCase()
-                      : '?',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: theme.colorScheme.onPrimaryContainer,
+                  initial,
+                  style: GoogleFonts.spaceGrotesk(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
+
+            // Info
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     sub.serviceName,
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF0F172A),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (sub.planType != null)
                     Text(
                       sub.planType!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
+                      style: GoogleFonts.spaceGrotesk(
+                        fontSize: 12,
+                        color: const Color(0xFF94A3B8),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
-                      if (sub.amount != null) ...[
-                        Flexible(
-                          child: Text(
-                            '${sub.amount} ${sub.currency ?? ""}',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                      if (sub.amount != null)
+                        Text(
+                          '${sub.amount} ${sub.currency ?? ""}',
+                          style: GoogleFonts.spaceGrotesk(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF0F172A),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                      ],
+                      if (sub.amount != null && sub.nextRenewalDate != null)
+                        Text(
+                          '  ·  ',
+                          style: GoogleFonts.spaceGrotesk(
+                            fontSize: 13,
+                            color: const Color(0xFFCBD5E1),
+                          ),
+                        ),
                       if (sub.nextRenewalDate != null)
                         Flexible(
                           child: Text(
                             'Renews ${sub.nextRenewalDate}',
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            style: GoogleFonts.spaceGrotesk(
+                              fontSize: 12,
                               color: sub.isUpcomingRenewal
-                                  ? Colors.orange.shade700
-                                  : theme.colorScheme.outline,
+                                  ? const Color(0xFFD97706)
+                                  : const Color(0xFF94A3B8),
+                              fontWeight: sub.isUpcomingRenewal
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -441,7 +729,9 @@ class _SubscriptionCard extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
+
+            // Status badge
             _StatusBadge(status: sub.paymentStatus),
           ],
         ),
@@ -450,56 +740,44 @@ class _SubscriptionCard extends StatelessWidget {
   }
 }
 
+// ── Status badge ──────────────────────────────────────────────────────────────
+
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({this.status});
   final String? status;
 
   @override
   Widget build(BuildContext context) {
-    if (status == null) { return const SizedBox.shrink(); }
+    if (status == null) return const SizedBox.shrink();
 
-    Color bg;
-    Color fg;
-    String label;
-
-    switch (status!.toLowerCase()) {
-      case 'success':
-        bg = Colors.green.shade100;
-        fg = Colors.green.shade800;
-        label = 'Active';
-      case 'failed':
-        bg = Colors.red.shade100;
-        fg = Colors.red.shade800;
-        label = 'Failed';
-      case 'trial':
-        bg = Colors.blue.shade100;
-        fg = Colors.blue.shade800;
-        label = 'Trial';
-      case 'cancelled':
-        bg = Colors.grey.shade200;
-        fg = Colors.grey.shade700;
-        label = 'Cancelled';
-      case 'pending':
-        bg = Colors.orange.shade100;
-        fg = Colors.orange.shade800;
-        label = 'Pending';
-      default:
-        bg = Colors.grey.shade200;
-        fg = Colors.grey.shade700;
-        label = status!;
-    }
+    final (Color bg, Color fg, String label) = switch (status!.toLowerCase()) {
+      'success' => (const Color(0xFFDCFCE7), const Color(0xFF166534), 'Active'),
+      'failed' => (const Color(0xFFFEE2E2), const Color(0xFF991B1B), 'Failed'),
+      'trial' => (const Color(0xFFDBEAFE), const Color(0xFF1E40AF), 'Trial'),
+      'cancelled' => (
+        const Color(0xFFF1F5F9),
+        const Color(0xFF475569),
+        'Cancelled'
+      ),
+      'pending' => (
+        const Color(0xFFFEF3C7),
+        const Color(0xFF92400E),
+        'Pending'
+      ),
+      _ => (const Color(0xFFF1F5F9), const Color(0xFF475569), status!),
+    };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         label,
-        style: TextStyle(
+        style: GoogleFonts.spaceGrotesk(
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           color: fg,
         ),
       ),
