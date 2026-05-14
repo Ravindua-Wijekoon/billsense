@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
@@ -17,16 +18,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:workmanager/workmanager.dart';
 
+import 'app_keys.dart';
 import 'background_sync_task.dart';
 import 'email_cleaner.dart';
 import 'export_service.dart';
 import 'export_summary_screen.dart';
+import 'models/subscription.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/subscription_detail_screen.dart';
 import 'services/audit_log_service.dart';
+import 'services/fcm_token_service.dart';
 import 'services/firestore_service.dart';
+import 'services/notification_banner_service.dart';
 import 'services/sync_service.dart';
 
 // ── Firebase note ─────────────────────────────────────────────────────────────
@@ -65,6 +71,7 @@ class BillSenseApp extends StatelessWidget {
     );
 
     return MaterialApp(
+      scaffoldMessengerKey: scaffoldMessengerKey,
       title: 'BillSense',
       theme: ThemeData(
         colorScheme: colorScheme,
@@ -181,6 +188,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               Navigator.of(ctx).pushReplacement(
                 MaterialPageRoute(
                   builder: (_) => MainShell(
+                    key: mainShellKey,
                     account: account,
                     gmailService: gmailService,
                   ),
@@ -194,6 +202,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => MainShell(
+            key: mainShellKey,
             account: account,
             gmailService: widget.gmailService,
           ),
@@ -1796,15 +1805,33 @@ class _MainShellState extends State<MainShell> {
   Timer? _autoSyncTimer;
   late final AppLifecycleListener _lifecycleListener;
   bool _syncing = false;
+  StreamSubscription<String>? _fcmRefreshSub;
 
   static const _autoSyncInterval = Duration(minutes: 15);
 
   String get _userId =>
       FirebaseAuth.instance.currentUser?.uid ?? widget.account.id;
 
+  /// Public — called via app_keys.onSwitchTab by NotificationBannerService
+  /// and notification cards to switch the bottom-nav tab without importing main.dart.
+  void switchToTab(int index) => setState(() => _selectedIndex = index);
+
   @override
   void initState() {
     super.initState();
+
+    // Register navigation callbacks so services can drive tab switches and
+    // route pushes without creating a circular import back to main.dart.
+    onSwitchTab = switchToTab;
+    onPushSubscriptionDetail = _pushSubscriptionDetail;
+
+    // Register FCM token and listen for refreshes.
+    FcmTokenService.registerToken(_userId);
+    _fcmRefreshSub = FcmTokenService.listenForTokenRefresh(_userId);
+
+    // Start the in-app banner service.
+    NotificationBannerService.startListening(userId: _userId);
+
     _lifecycleListener = AppLifecycleListener(
       onResume: _onAppResume,
     );
@@ -1815,9 +1842,41 @@ class _MainShellState extends State<MainShell> {
 
   @override
   void dispose() {
+    // Clear navigation callbacks so they don't reference a disposed state.
+    onSwitchTab = null;
+    onPushSubscriptionDetail = null;
+
+    _fcmRefreshSub?.cancel();
+    NotificationBannerService.stopListening();
     _autoSyncTimer?.cancel();
     _lifecycleListener.dispose();
     super.dispose();
+  }
+
+  /// Fetches the subscription doc by ID and pushes SubscriptionDetailScreen.
+  /// Called via app_keys.onPushSubscriptionDetail for subscription:{docId} deep links.
+  Future<void> _pushSubscriptionDetail(String docId) async {
+    if (!mounted) return;
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('subscriptions')
+          .doc(docId)
+          .get();
+      if (!doc.exists || !mounted) return;
+      final subscription = Subscription.fromFirestore(doc);
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SubscriptionDetailScreen(
+            subscription: subscription,
+            userId: _userId,
+          ),
+        ),
+      );
+    } catch (_) {
+      // If the doc can't be loaded, fall back to the Alerts tab.
+      switchToTab(2);
+    }
   }
 
   void _onAppResume() => _runSilentSync();
@@ -1857,6 +1916,7 @@ class _MainShellState extends State<MainShell> {
       widget.gmailService.signOut(),
       FirebaseAuth.instance.signOut(),
       cancelBackgroundSync(),
+      FcmTokenService.clearToken(_userId),
     ]);
     if (!mounted) { return; }
     Navigator.of(context).pushAndRemoveUntil(

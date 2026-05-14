@@ -42,7 +42,8 @@
         "firebase-debug.*.log",
         "*.local"
       ],
-      "runtime": "python312"
+      "runtime": "python312",
+      "secrets": ["GEMINI_API_KEY"]
     }
   ]
 }

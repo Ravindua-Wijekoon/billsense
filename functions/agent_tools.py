@@ -137,24 +137,52 @@ def get_upcoming_renewals(user_id: str, days_ahead: int = 7) -> dict:
 # ============================================================================
 
 def get_payment_failures(user_id: str, days_back: int = 7) -> dict:
-    """Find subscriptions whose payment_status is 'failed' and was updated recently."""
+    """Find subscriptions whose payment_status is 'failed'.
+
+    Failure date is sourced from the most recent PAYMENT_FAILED event in
+    subscription_events, which carries the original email's processed_at
+    timestamp. Falls back to the subscription document's last_updated only
+    when no matching event exists (e.g. data imported without events).
+
+    Using last_updated would give the wrong date when a refresh script or
+    admin write bumps the document after the actual failure occurred.
+    """
     try:
         cutoff = NOW() - timedelta(days=days_back)
         results = []
         for sub in _fetch_user_subscriptions(user_id):
             if (sub.get("payment_status") or "").lower() != "failed":
                 continue
-            updated = _to_utc(sub.get("last_updated"))
-            if updated is None or updated < cutoff:
+
+            service_name = sub.get("service_name")
+
+            # Primary: find the most recent PAYMENT_FAILED event for this service.
+            failure_dt = None
+            if service_name:
+                payment_failed_events = [
+                    _to_utc(e.get("processed_at"))
+                    for e in _fetch_user_events(user_id, service_name)
+                    if (e.get("email_type") or "").lower() == "payment_failed"
+                ]
+                valid = [d for d in payment_failed_events if d is not None]
+                if valid:
+                    failure_dt = max(valid)
+
+            # Fallback: use the subscription document's last_updated timestamp.
+            if failure_dt is None:
+                failure_dt = _to_utc(sub.get("last_updated"))
+
+            if failure_dt is None or failure_dt < cutoff:
                 continue
+
             results.append({
-                "service_name": sub.get("service_name"),
+                "service_name": service_name,
                 "plan_type": sub.get("plan_type"),
                 "amount": sub.get("amount"),
                 "currency": sub.get("currency"),
                 "failure_reason": sub.get("failure_reason"),
-                "last_updated": updated.isoformat(),
-                "days_since_failure": (NOW() - updated).days,
+                "failure_date": failure_dt.isoformat(),
+                "days_since_failure": (NOW() - failure_dt).days,
             })
         results.sort(key=lambda r: r["days_since_failure"])
         return {"count": len(results), "failures": results}

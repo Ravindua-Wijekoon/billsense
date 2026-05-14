@@ -3,57 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Model
-// ─────────────────────────────────────────────────────────────────────────────
-
-class AppNotification {
-  final String id;
-  final String serviceName;
-  final String title;
-  final String body;
-  final String priority;
-  final String notificationType;
-  final String reasoning;
-  final DateTime createdAt;
-  final String status;
-
-  const AppNotification({
-    required this.id,
-    required this.serviceName,
-    required this.title,
-    required this.body,
-    required this.priority,
-    required this.notificationType,
-    required this.reasoning,
-    required this.createdAt,
-    required this.status,
-  });
-
-  factory AppNotification.fromFirestore(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>;
-    DateTime createdAt;
-    final raw = d['created_at'];
-    if (raw is Timestamp) {
-      createdAt = raw.toDate();
-    } else {
-      createdAt = DateTime.now();
-    }
-    return AppNotification(
-      id: doc.id,
-      serviceName: d['service_name'] ?? '',
-      title: d['title'] ?? '',
-      body: d['body'] ?? '',
-      priority: d['priority'] ?? 'low',
-      notificationType: d['notification_type'] ?? 'summary',
-      reasoning: d['reasoning'] ?? '',
-      createdAt: createdAt,
-      status: d['status'] ?? 'pending',
-    );
-  }
-
-  bool get isRead => status == 'read';
-}
+import '../app_keys.dart';
+import '../models/app_notification.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Notification type metadata
@@ -700,6 +651,28 @@ class _NotificationDetail extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 24),
+            if (notification.deepLink != null && notification.deepLink!.isNotEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _navigateDeepLink(notification.deepLink);
+                      },
+                      child: const Text('View'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Dismiss'),
+                    ),
+                  ),
+                ],
+              )
+            else
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
@@ -851,6 +824,24 @@ class NotificationBadge extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// Routes a deep_link value to the correct tab or screen via app_keys callbacks.
+/// Mirrors the logic in NotificationBannerService._navigate().
+void _navigateDeepLink(String? deepLink) {
+  if (deepLink != null && deepLink.startsWith('subscription:')) {
+    final docId = deepLink.substring('subscription:'.length);
+    if (docId.isNotEmpty) {
+      onPushSubscriptionDetail?.call(docId);
+      return;
+    }
+  }
+  final tabIndex = switch (deepLink) {
+    'billsense://dashboard' || 'tab:dashboard' => 0,
+    'tab:settings' => 3,
+    _ => 2,
+  };
+  onSwitchTab?.call(tabIndex);
+}
 
 String _timeAgo(DateTime dt) {
   final diff = DateTime.now().difference(dt);

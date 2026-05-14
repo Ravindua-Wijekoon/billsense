@@ -34,20 +34,23 @@ load_dotenv()
 
 # Dev: gemini-2.5-flash-lite (free tier: 15 RPM, 1000 RPD) — high iteration headroom.
 # Paper evaluation: switch back to "gemini-2.5-flash" (5 RPM, 250 RPD) for reported results.
-GEMINI_MODEL = "gemini-2.5-flash-lite"
+# GEMINI_MODEL = "gemini-2.5-flash-lite"
+GEMINI_MODEL = "gemini-2.5-flash"
 MAX_ITERATIONS = 8
 MAX_NOTIFICATIONS = 3
 
-# Flash-Lite allows 15 RPM; 5s between iterations keeps us comfortably under that.
-# For gemini-2.5-flash (5 RPM) use 13s. Set to 0 on paid tier.
-ITERATION_DELAY_SECONDS = 5
+# Rate limit delay between Gemini iterations.
+# - Free tier gemini-2.5-flash:    5 RPM    → use 13s
+# - Paid tier gemini-2.5-flash:    1000 RPM → use 0-2s
+# - Project is now on Blaze plan with $300 credit (paid tier)
+ITERATION_DELAY_SECONDS = 2
 
 # On a 429 from Gemini, wait this long and retry exactly once before giving up.
 RATE_LIMIT_BACKOFF_SECONDS = 30
 
 
 class RateLimitExceeded(Exception):
-    """Raised when Gemini returns 429 even after the single backoff retry."""
+    """Raised when Gemini returns 429 or 503 even after the single backoff retry."""
 
 
 # ============================================================================
@@ -238,31 +241,37 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _is_rate_limit_error(err: Exception) -> bool:
+def _is_retriable_error(err: Exception) -> bool:
+    """True for transient Gemini API errors that warrant a single backoff retry."""
     msg = str(err)
-    return "429" in msg or "RESOURCE_EXHAUSTED" in msg
+    return (
+        "429" in msg or "RESOURCE_EXHAUSTED" in msg   # rate limit
+        or "503" in msg or "UNAVAILABLE" in msg        # service temporarily overloaded
+    )
 
 
 def _send_with_retry(chat, message):
-    """Send a message. On 429, wait RATE_LIMIT_BACKOFF_SECONDS and retry exactly once.
+    """Send a message. On 429 or 503, wait RATE_LIMIT_BACKOFF_SECONDS and retry exactly once.
 
-    If the retry also 429s, raise RateLimitExceeded so the caller can return
-    partial results. Non-429 errors propagate immediately.
+    If the retry also fails with a retriable error, raise RateLimitExceeded so
+    the caller can return partial results. Non-retriable errors propagate immediately.
     """
     try:
         return chat.send_message(message)
     except Exception as e:
-        if not _is_rate_limit_error(e):
+        if not _is_retriable_error(e):
             raise
+        msg = str(e)
+        code = "503/UNAVAILABLE" if ("503" in msg or "UNAVAILABLE" in msg) else "429"
         print(
-            f"[rate limit] 429 received — waiting {RATE_LIMIT_BACKOFF_SECONDS}s "
+            f"[transient error] {code} received — waiting {RATE_LIMIT_BACKOFF_SECONDS}s "
             f"and retrying once..."
         )
         time.sleep(RATE_LIMIT_BACKOFF_SECONDS)
         try:
             return chat.send_message(message)
         except Exception as e2:
-            if _is_rate_limit_error(e2):
+            if _is_retriable_error(e2):
                 raise RateLimitExceeded(str(e2)) from e2
             raise
 
@@ -438,9 +447,9 @@ def run_agent(user_id: str) -> dict:
             try:
                 response = _send_with_retry(chat, next_message)
             except RateLimitExceeded as e:
-                # Backoff retry also 429'd — give up and return whatever we have.
+                # Backoff retry also failed (429/503) — return whatever we have.
                 print(
-                    f"[rate limit] retry exhausted at iteration {iteration}: {e}. "
+                    f"[transient error] retry exhausted at iteration {iteration}: {e}. "
                     f"Returning partial results."
                 )
                 total_delay_seconds += RATE_LIMIT_BACKOFF_SECONDS
@@ -518,7 +527,7 @@ def run_agent(user_id: str) -> dict:
                 trace["success"] = True
             except RateLimitExceeded as e:
                 total_delay_seconds += RATE_LIMIT_BACKOFF_SECONDS
-                trace["error"] = f"rate_limit_exceeded on forced final: {e}"
+                trace["error"] = f"rate_limit_exceeded on forced final: {e}"  # covers 503 too
             except Exception as e:
                 trace["error"] = f"forced final turn failed: {e}"
 
