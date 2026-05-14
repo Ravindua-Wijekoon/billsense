@@ -2,7 +2,7 @@
 
 An autonomous AI agent that reasons over a user's subscription data and decides
 what notifications (if any) to send. Built on Firebase Cloud Functions (Python
-3.12) with Gemini 2.5 Flash-Lite and native function calling.
+3.12) with Gemini 2.5 Flash via Vertex AI and native function calling.
 
 ## What it does
 
@@ -42,7 +42,7 @@ validation.
               ▼                  ▼                         ▼
       ┌──────────────┐   ┌──────────────┐         ┌──────────────────┐
       │ Gemini 2.5   │   │ ReAct Loop   │         │  Tool Registry   │
-      │  Flash-Lite  │◀──┤  (max 8 it.) │────────▶│  agent_tools.py  │
+      │  Flash (VA)  │◀──┤  (max 8 it.) │────────▶│  agent_tools.py  │
       │  (function   │   │              │         │   (8 tools)      │
       │   calling)   │──▶│ Thought      │         └──────────────────┘
       └──────────────┘   │ Action       │                   │
@@ -127,20 +127,47 @@ validation.
 
 ---
 
+## Authentication
+
+The agent uses Vertex AI for Gemini — no API key required. Authentication is handled
+via Application Default Credentials (ADC) in both environments:
+
+| Environment | Credential source |
+|---|---|
+| Cloud Functions (production) | Function's service account (automatic) |
+| Local emulator | `gcloud auth application-default login` |
+
+The Cloud Functions service account needs the **`roles/aiplatform.user`** role:
+
+```bash
+gcloud projects add-iam-policy-binding billsense-b1f1f \
+  --member="serviceAccount:billsense-b1f1f@appspot.gserviceaccount.com" \
+  --role="roles/aiplatform.user"
+```
+
+---
+
 ## Local testing (emulator)
 
-### 1. Configure `.env`
+### 1. Authenticate with Google Cloud (one-time setup)
+
+```bash
+gcloud auth application-default login
+```
+
+This writes ADC credentials that both the emulator and Vertex AI SDK will pick up.
+
+### 2. Configure `.env`
 
 ```
-GEMINI_API_KEY=your-actual-key-here
 OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES   # macOS only
 NO_PROXY=*                                 # macOS only — prevents _scproxy segfault
 GRPC_DNS_RESOLVER=native                   # macOS only — use OS DNS instead of c-ares
 ```
 
-Get a Gemini key at <https://aistudio.google.com/apikey>.
+No API key needed — Vertex AI uses ADC.
 
-### 2. Install dependencies
+### 3. Install dependencies
 
 ```bash
 cd functions
@@ -148,7 +175,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Start the Firebase emulator
+### 4. Start the Firebase emulator
 
 ```bash
 # from project root
@@ -165,7 +192,7 @@ The emulator will print URLs for all registered functions:
 > `scheduled_agent_run` appears in function definitions but **will not fire** in the
 > emulator — Cloud Scheduler only runs on deployed functions.
 
-### 4a. Test single-user trigger (Phase 1 endpoint — still works)
+### 5a. Test single-user trigger (Phase 1 endpoint — still works)
 
 ```bash
 curl -X POST \
@@ -174,7 +201,7 @@ curl -X POST \
   -d '{"user_id": "bDtR2iyCFcWHwORRjkisir0h1T32"}'
 ```
 
-### 4b. Set up a fake FCM token for error-path testing
+### 5b. Set up a fake FCM token for error-path testing
 
 ```bash
 cd functions && source venv/bin/activate
@@ -185,7 +212,7 @@ FCM will reject the fake token → `UnregisteredError` → notification status b
 `"failed_to_push"` and `users/{uid}/fcm_token` is cleared. This proves the error
 handling path works before you have a real device.
 
-### 4c. Test the scheduled run (all users)
+### 5c. Test the scheduled run (all users)
 
 ```bash
 curl -X POST \
@@ -206,7 +233,7 @@ The response is the `scheduled_runs` summary document:
 }
 ```
 
-### 5. Verify FCM error handling
+### 6. Verify FCM error handling
 
 After running step 4b then 4a (or 4c):
 
@@ -240,15 +267,22 @@ Expected: `status = "failed_to_push"`, `fcm_error` contains the UnregisteredErro
 ## Production deployment
 
 > **Requires Firebase Blaze (pay-as-you-go) plan** for:
-> - Outbound network calls from Cloud Functions (Gemini API)
+> - Outbound network calls from Cloud Functions (Vertex AI / Gemini)
 > - Cloud Scheduler (scheduled_agent_run trigger)
 > - FCM sends beyond free quota
 
-### Deploy
+### Pre-deploy: grant Vertex AI access to the Cloud Functions service account
 
 ```bash
-# from project root
-firebase deploy --only functions
+gcloud projects add-iam-policy-binding billsense-b1f1f \
+  --member="serviceAccount:billsense-b1f1f@appspot.gserviceaccount.com" \
+  --role="roles/aiplatform.user"
+```
+
+### Deploy (exclude the dev-only endpoint)
+
+```bash
+firebase deploy --only functions:trigger_agent,functions:scheduled_agent_run
 ```
 
 Cloud Scheduler will automatically register `scheduled_agent_run` to run every 6 hours.
@@ -310,15 +344,16 @@ fcm_token: string | null   # set by Flutter app on login; cleared on Unregistere
 
 ## Notes & caveats
 
-- **Spark plan** restricts outbound network — Gemini API calls from deployed functions
+- **Spark plan** restricts outbound network — Vertex AI calls from deployed functions
   require Blaze. Local emulator runs are unaffected.
 - **macOS emulator crashes** — set `OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES`,
   `NO_PROXY=*`, and `GRPC_DNS_RESOLVER=native` in `.env` to avoid fork-related segfaults.
-- **`serviceAccount.json`** — required for local runs. Never commit to git.
-- **Sequential user processing** — the scheduled function runs users in series to
-  respect Gemini RPM limits. With the default 5s inter-iteration delay and ~6 Gemini
-  calls per user, each user takes ~35–50s. Adjust `ITERATION_DELAY_SECONDS` in
-  `agent_orchestrator.py` if your user count grows significantly.
+- **`serviceAccount.json`** — required for local Firestore runs. Never commit to git.
+- **Vertex AI billing** — billed through Google Cloud (covered by $300 free trial credit).
+  No separate AI Studio API key needed.
+- **Sequential user processing** — the scheduled function runs users in series.
+  With the 2s inter-iteration delay and ~6 Gemini calls per user, each user takes ~15–25s.
+  Adjust `ITERATION_DELAY_SECONDS` in `agent_orchestrator.py` if your user count grows.
 - **Phase 3** — Flutter app will call `FirebaseMessaging.instance.getToken()` and
   write the real token to `users/{uid}/fcm_token` on login. Once that is live,
   FCM pushes will reach real devices.

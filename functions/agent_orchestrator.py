@@ -1,6 +1,11 @@
 """
 Agent orchestrator — ReAct loop driving Gemini 2.5 Flash with native function calling.
-Uses the current google-genai SDK (google.genai), not the deprecated google.generativeai.
+Uses the unified google-genai SDK (google.genai) in Vertex AI mode.
+
+Authentication:
+    Production (Cloud Functions): uses the function's service account via ADC.
+    Local development: uses `gcloud auth application-default login` via ADC.
+    No API key required.
 
 Loop body:
     1. Send latest message(s) to Gemini.
@@ -23,6 +28,8 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+import google.auth
+import google.auth.transport.requests
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -404,20 +411,19 @@ def run_agent(user_id: str) -> dict:
 
     audit_logger.log(user_id, audit_logger.AGENT_RUN_STARTED, {"model": GEMINI_MODEL})
 
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        trace["error"] = "GEMINI_API_KEY not set in environment"
-        trace["completed_at"] = _now()
-        wall_ms = int((time.time() - t0) * 1000)
-        trace["wall_duration_ms"] = wall_ms
-        trace["compute_duration_ms"] = wall_ms
-        trace["duration_ms"] = wall_ms
-        audit_logger.log(user_id, audit_logger.AGENT_RUN_FAILED, {"error": trace["error"]})
-        _persist_run(trace)
-        return trace
-
     try:
-        client = genai.Client(api_key=api_key)
+        # Explicitly scope credentials to Cloud Platform so Firebase Admin's
+        # serviceAccount credentials don't bleed into the Vertex AI credential chain.
+        _creds, _project = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        _creds.refresh(google.auth.transport.requests.Request())
+        client = genai.Client(
+            vertexai=True,
+            project=os.environ.get("GCLOUD_PROJECT", "billsense-b1f1f"),
+            location=os.environ.get("GCLOUD_LOCATION", "us-central1"),
+            credentials=_creds,
+        )
 
         chat = client.chats.create(
             model=GEMINI_MODEL,
