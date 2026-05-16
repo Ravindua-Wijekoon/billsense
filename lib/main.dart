@@ -1507,8 +1507,8 @@ class GmailService {
     final gmailApi = gmail.GmailApi(authClient);
 
     try {
-      // Collect up to 100 most-recent message IDs.
-      const maxEmails = 100;
+      // Collect up to 500 most-recent message IDs.
+      const maxEmails = 500;
       final messageIds = <String>[];
       String? pageToken;
       do {
@@ -1774,13 +1774,11 @@ String formatDateTime(DateTime dateTime) {
   return '${formatDate(dateTime)} ${formatTime(dateTime)}';
 }
 
+/// Exact text the extraction model receives for this email: subject prepended
+/// to the preprocessed body. The sync pipeline runs PII sanitization on top of
+/// this same string before sending it to the extractor.
 String buildModelInput(EmailMessage message) {
-  return [
-    'SUBJECT: ${message.subject}',
-    'FROM: ${message.fromName} <${message.fromEmail}>',
-    'DATE: ${formatDateTime(message.receivedAt)}',
-    'BODY: ${message.bodyPlain.trim()}',
-  ].join('\n');
+  return 'SUBJECT: ${message.subject}\n${preprocessEmailBody(message.bodyPlain)}';
 }
 
 // ── Main shell — bottom nav wrapping Dashboard | Inbox | Settings ─────────────

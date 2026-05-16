@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/gmail/v1.dart' as gmail;
 import 'package:http/http.dart' as http;
@@ -28,6 +29,22 @@ class DetectedSubscription {
   final String? emailType;
 }
 
+class ProcessedEmail {
+  const ProcessedEmail({
+    required this.subject,
+    required this.isSubscription,
+    this.serviceName,
+    this.amount,
+    this.currency,
+  });
+
+  final String subject;
+  final bool isSubscription;
+  final String? serviceName;
+  final String? amount;
+  final String? currency;
+}
+
 class SyncProgress {
   SyncProgress({
     required this.stage,
@@ -35,6 +52,7 @@ class SyncProgress {
     required this.total,
     required this.subscriptionsFound,
     this.detected = const [],
+    this.emailLog = const [],
     this.currentEmail,
     this.error,
     this.isComplete = false,
@@ -46,6 +64,7 @@ class SyncProgress {
   final int total;
   final int subscriptionsFound;
   final List<DetectedSubscription> detected;
+  final List<ProcessedEmail> emailLog;
   final String? currentEmail;
   final String? error;
   final bool isComplete;
@@ -66,7 +85,7 @@ class SilentSyncResult {
 
 class SyncService {
   static const _lastSyncKey = 'last_sync_timestamp';
-  static const _maxEmails = 100;
+  static const _maxEmails = 1500;
   static const _chunkSize = 5;
 
   final ClassificationService _classifier;
@@ -77,11 +96,124 @@ class SyncService {
   SyncService({ClassificationService? classifier})
       : _classifier = classifier ?? ClassificationService();
 
+  static String _cleanBody(String body) {
+    var t = body;
+
+    // HTML strip + entity decode; no-op for plain bodies.
+    if (t.contains('<') && t.contains('>')) {
+      t = t.replaceAll(RegExp(r'<style[^>]*>[\s\S]*?</style>', caseSensitive: false), ' ');
+      t = t.replaceAll(RegExp(r'<script[^>]*>[\s\S]*?</script>', caseSensitive: false), ' ');
+      t = t.replaceAll(RegExp(r'<!--[\s\S]*?-->'), ' ');
+      t = t.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n');
+      t = t.replaceAll(RegExp(r'</(p|div|tr|li|h[1-6])>', caseSensitive: false), '\n');
+      t = t.replaceAll(RegExp(r'<[^>]+>'), ' ');
+      t = t
+          .replaceAll('&nbsp;', ' ')
+          .replaceAll('&amp;', '&')
+          .replaceAll('&lt;', '<')
+          .replaceAll('&gt;', '>')
+          .replaceAll('&quot;', '"')
+          .replaceAll('&#39;', "'")
+          .replaceAll('&apos;', "'");
+      t = t.replaceAllMapped(
+        RegExp(r'&#(\d+);'),
+        (m) => String.fromCharCode(int.parse(m.group(1)!)),
+      );
+    }
+
+    // Quoted-printable artifacts some mailers leave in.
+    t = t.replaceAll(RegExp(r'=\r?\n'), '');
+    t = t.replaceAllMapped(
+      RegExp(r'=([0-9A-Fa-f]{2})'),
+      (m) {
+        final code = int.tryParse(m.group(1)!, radix: 16);
+        return code == null ? m.group(0)! : String.fromCharCode(code);
+      },
+    );
+
+    // 2. Zero-width and exotic whitespace characters (often left by HTML→text).
+    t = t.replaceAll(RegExp(r'[​-‍﻿ ]'), ' ');
+
+    // 3. URLs — tracking links with base64 params explode into [UNK] tokens.
+    t = t.replaceAll(RegExp(r'https?://\S+', caseSensitive: false), '');
+    t = t.replaceAll(RegExp(r'www\.\S+', caseSensitive: false), '');
+
+    // Forwarded-header blocks; loops to peel nested Fwd: chains while keeping body.
+    final fwdRegex = RegExp(
+      r'-{3,}\s*(?:forwarded message|original message|begin forwarded message)\s*-{3,}\s*\n(?:[A-Za-z\-]+:[^\n]*\n)+',
+      caseSensitive: false,
+    );
+    for (int i = 0; i < 4 && fwdRegex.hasMatch(t); i++) {
+      t = t.replaceAll(fwdRegex, '');
+    }
+
+    // "On <date>, X wrote:" reply intros.
+    t = t.replaceAll(
+      RegExp(
+        r'^On\s+.+?\s+wrote:\s*$',
+        caseSensitive: false,
+        multiLine: true,
+      ),
+      '',
+    );
+
+    // Quoted reply lines.
+    t = t.replaceAll(RegExp(r'^>.*$', multiLine: true), '');
+
+    // Outlook inline reply header block (From/Sent/To/Cc/Subject).
+    t = t.replaceAll(
+      RegExp(
+        r'^From:\s.+?\n(?:Sent|Date|To|Cc|Subject):[^\n]*\n(?:(?:Sent|Date|To|Cc|Subject):[^\n]*\n)+',
+        caseSensitive: false,
+        multiLine: true,
+      ),
+      '',
+    );
+
+    // Sig/footer markers — drop everything after the first match.
+    t = t.replaceAll(
+      RegExp(
+        r'(?:\n-- \n|\nSent from my (?:iPhone|iPad|Android|Galaxy)\b|'
+        r'\nGet Outlook for\b|'
+        r'\nCONFIDENTIALITY NOTICE\b|'
+        r'\nThis (?:e-?mail|message) (?:and any attachments|is intended)\b|'
+        r"\nYou(?:'re| are) receiving this (?:email|message) because\b|"
+        r"\nIf you (?:no longer wish|don'?t want) to receive\b|"
+        r'\nTo unsubscribe\b|'
+        r'\nUnsubscribe\b|'
+        r'\nManage (?:your )?(?:email )?preferences\b|'
+        r'\n©\s?\d{4}\b|'
+        r'\n\(c\)\s?\d{4}\b)[\s\S]*$',
+        caseSensitive: false,
+      ),
+      '',
+    );
+
+    // Dividers / emoji walls.
+    t = t.replaceAll(RegExp(r'[─━═▬•▪◦●○★☆✦✧⋆]{3,}'), ' ');
+    t = t.replaceAll(RegExp(r'[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]{3,}', unicode: true), ' ');
+
+    // Repeated punctuation runs.
+    t = t.replaceAllMapped(
+      RegExp(r'([!?.\-_=*])\1{3,}'),
+      (m) => m.group(1)! * 2,
+    );
+
+    // Whitespace normalization — must run last.
+    t = t.replaceAll(RegExp(r'[ \t]+'), ' ');
+    t = t.replaceAll(RegExp(r' *\n *'), '\n');
+    t = t.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+
+    return t.trim();
+  }
+
   Stream<SyncProgress> sync({
     required GoogleSignInAccount account,
     required String userId,
     bool fullSync = false,
   }) async* {
+    debugPrint('[Sync] Starting (fullSync=$fullSync, userId=$userId)');
+
     yield SyncProgress(
       stage: 'Initializing classifier…',
       processed: 0,
@@ -89,7 +221,11 @@ class SyncService {
       subscriptionsFound: 0,
     );
 
-    await _classifier.initialize();
+    await Future.wait([
+      _classifier.initialize(),
+      _sanitizer.load(),
+    ]);
+    debugPrint('[Sync] Classifier + sanitizer ready');
 
     yield SyncProgress(
       stage: 'Fetching emails…',
@@ -98,7 +234,6 @@ class SyncService {
       subscriptionsFound: 0,
     );
 
-    // Build Gmail API client.
     final headers = await account.authHeaders;
     final authClient = _AuthClient(headers);
     final gmailApi = gmail.GmailApi(authClient);
@@ -110,13 +245,18 @@ class SyncService {
       authClient.close();
     }
 
+    // Reverse to oldest→newest so Firestore upserts converge on latest state.
+    messageIds = messageIds.reversed.toList();
+
     final total = messageIds.length;
+    debugPrint('[Sync] Fetched $total email IDs (processing oldest → newest)');
+
     int processed = 0;
     int subscriptionsFound = 0;
     int apiErrors = 0;
     final detected = <DetectedSubscription>[];
+    final emailLog = <ProcessedEmail>[];
 
-    // Re-open client for message fetching.
     final headers2 = await account.authHeaders;
     final authClient2 = _AuthClient(headers2);
     final gmailApi2 = gmail.GmailApi(authClient2);
@@ -141,20 +281,42 @@ class SyncService {
                   msg.payload?.headers ?? [], 'Subject') ??
               '';
           final body = _extractBody(msg.payload) ?? '';
-          final emailText = 'SUBJECT: $subject\n$body';
+          // Extractor receives the sanitized version of this same shape.
+          final modelInput = 'SUBJECT: $subject\n${preprocessEmailBody(body)}';
+          final displaySubject = subject.isEmpty ? '(no subject)' : subject;
 
           processed++;
+          debugPrint('[Sync] [$processed/$total] Classifying: "$displaySubject"');
+
           yield SyncProgress(
             stage: 'Classifying…',
             processed: processed,
             total: total,
             subscriptionsFound: subscriptionsFound,
             detected: List.unmodifiable(detected),
-            currentEmail: subject.isEmpty ? '(no subject)' : subject,
+            emailLog: List.unmodifiable(emailLog),
+            currentEmail: displaySubject,
           );
 
-          final isSubscription = await _classifier.isSubscription(emailText);
-          if (!isSubscription) { continue; }
+          final isSubscription = await _classifier.isSubscription(modelInput);
+          debugPrint('[Sync] [$processed/$total] → ${isSubscription ? "SUBSCRIPTION" : "not a bill"}');
+
+          if (!isSubscription) {
+            emailLog.add(ProcessedEmail(
+              subject: displaySubject,
+              isSubscription: false,
+            ));
+            yield SyncProgress(
+              stage: 'Classifying…',
+              processed: processed,
+              total: total,
+              subscriptionsFound: subscriptionsFound,
+              detected: List.unmodifiable(detected),
+              emailLog: List.unmodifiable(emailLog),
+              currentEmail: displaySubject,
+            );
+            continue;
+          }
 
           yield SyncProgress(
             stage: 'Sanitizing…',
@@ -162,10 +324,12 @@ class SyncService {
             total: total,
             subscriptionsFound: subscriptionsFound,
             detected: List.unmodifiable(detected),
+            emailLog: List.unmodifiable(emailLog),
             currentEmail: subject,
           );
 
-          final sanitized = _sanitizer.sanitize(emailText);
+          final sanitized = _sanitizer.sanitize(modelInput);
+          debugPrint('[Sync] [$processed/$total] Sanitized. Extracting fields…');
 
           yield SyncProgress(
             stage: 'Extracting fields…',
@@ -173,6 +337,7 @@ class SyncService {
             total: total,
             subscriptionsFound: subscriptionsFound,
             detected: List.unmodifiable(detected),
+            emailLog: List.unmodifiable(emailLog),
             currentEmail: subject,
           );
 
@@ -184,19 +349,34 @@ class SyncService {
             );
           } on ApiUnavailableException catch (e) {
             apiErrors++;
+            debugPrint('[Sync] [$processed/$total] Extraction API unavailable: ${e.message}');
+            emailLog.add(ProcessedEmail(
+              subject: displaySubject,
+              isSubscription: true,
+            ));
             yield SyncProgress(
               stage: 'Extraction API unavailable — skipping',
               processed: processed,
               total: total,
               subscriptionsFound: subscriptionsFound,
               detected: List.unmodifiable(detected),
+              emailLog: List.unmodifiable(emailLog),
               error: e.message,
               apiUnavailable: true,
             );
             continue;
           }
 
-          if (!extraction.hasServiceName) { continue; }
+          debugPrint('[Sync] [$processed/$total] Extracted → service="${extraction.serviceName}" amount=${extraction.amount} ${extraction.currency} type=${extraction.emailType}');
+
+          if (!extraction.hasServiceName) {
+            debugPrint('[Sync] [$processed/$total] No service name — skipping');
+            emailLog.add(ProcessedEmail(
+              subject: displaySubject,
+              isSubscription: true,
+            ));
+            continue;
+          }
 
           yield SyncProgress(
             stage: 'Saving to Firestore…',
@@ -204,6 +384,7 @@ class SyncService {
             total: total,
             subscriptionsFound: subscriptionsFound,
             detected: List.unmodifiable(detected),
+            emailLog: List.unmodifiable(emailLog),
             currentEmail: extraction.serviceName,
           );
 
@@ -222,10 +403,19 @@ class SyncService {
               ),
             ]);
             saved = true;
-          } catch (_) {
+            debugPrint('[Sync] [$processed/$total] Saved "${extraction.serviceName}" to Firestore');
+          } catch (e) {
             saved = false;
+            debugPrint('[Sync] [$processed/$total] Firestore save failed: $e');
           }
 
+          emailLog.add(ProcessedEmail(
+            subject: displaySubject,
+            isSubscription: true,
+            serviceName: extraction.serviceName,
+            amount: extraction.amount,
+            currency: extraction.currency,
+          ));
           detected.add(DetectedSubscription(
             serviceName: extraction.serviceName!,
             saved: saved,
@@ -234,13 +424,21 @@ class SyncService {
             emailType: extraction.emailType,
           ));
           if (saved) { subscriptionsFound++; }
+
+          yield SyncProgress(
+            stage: 'Classifying…',
+            processed: processed,
+            total: total,
+            subscriptionsFound: subscriptionsFound,
+            detected: List.unmodifiable(detected),
+            emailLog: List.unmodifiable(emailLog),
+          );
         }
       }
     } finally {
       authClient2.close();
     }
 
-    // Persist sync timestamp.
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _lastSyncKey,
@@ -255,19 +453,22 @@ class SyncService {
       total: total,
       subscriptionsFound: subscriptionsFound,
       detected: List.unmodifiable(detected),
+      emailLog: List.unmodifiable(emailLog),
       isComplete: true,
       apiUnavailable: apiErrors > 0,
     );
   }
 
-  /// Runs the full sync pipeline silently (no UI stream).
-  /// Used for automatic background polling.
+  /// Runs the full pipeline silently for background polling (no UI stream).
   Future<SilentSyncResult> silentSync({
     required GoogleSignInAccount account,
     required String userId,
   }) async {
     try {
-      await _classifier.initialize();
+      await Future.wait([
+        _classifier.initialize(),
+        _sanitizer.load(),
+      ]);
 
       final headers = await account.authHeaders;
       final authClient = _AuthClient(headers);
@@ -283,6 +484,8 @@ class SyncService {
       if (messageIds.isEmpty) {
         return const SilentSyncResult(emailsChecked: 0, subscriptionsFound: 0);
       }
+
+      messageIds = messageIds.reversed.toList();
 
       final headers2 = await account.authHeaders;
       final authClient2 = _AuthClient(headers2);
@@ -306,12 +509,12 @@ class SyncService {
             final subject =
                 _headerValue(msg.payload?.headers ?? [], 'Subject') ?? '';
             final body = _extractBody(msg.payload) ?? '';
-            final emailText = 'SUBJECT: $subject\n$body';
+            final modelInput = 'SUBJECT: $subject\n${preprocessEmailBody(body)}';
 
-            final isSubscription = await _classifier.isSubscription(emailText);
+            final isSubscription = await _classifier.isSubscription(modelInput);
             if (!isSubscription) continue;
 
-            final sanitized = _sanitizer.sanitize(emailText);
+            final sanitized = _sanitizer.sanitize(modelInput);
 
             ExtractionResult extraction;
             try {
@@ -371,50 +574,69 @@ class SyncService {
     if (!fullSync) {
       final prefs = await SharedPreferences.getInstance();
       final lastSync = prefs.getString(_lastSyncKey);
+      debugPrint('[Sync] lastSyncKey raw value: $lastSync');
       if (lastSync != null) {
         final dt = DateTime.tryParse(lastSync);
         if (dt != null) {
-          // Gmail query uses epoch seconds.
           final epoch = dt.millisecondsSinceEpoch ~/ 1000;
           afterDate = 'after:$epoch';
         }
       }
     }
+    debugPrint('[Sync] Gmail query — labelIds=[INBOX] q=$afterDate fullSync=$fullSync');
 
     final ids = <String>[];
     String? pageToken;
-    do {
-      final remaining = _maxEmails - ids.length;
-      final response = await api.users.messages.list(
-        'me',
-        maxResults: remaining.clamp(1, 100),
-        labelIds: ['INBOX'],
-        q: afterDate,
-        pageToken: pageToken,
-      );
-      for (final ref in response.messages ?? []) {
-        if (ref.id != null) { ids.add(ref.id!); }
-      }
-      pageToken = response.nextPageToken;
-    } while (pageToken != null &&
-        pageToken.isNotEmpty &&
-        ids.length < _maxEmails);
+    try {
+      do {
+        final remaining = _maxEmails - ids.length;
+        final response = await api.users.messages.list(
+          'me',
+          maxResults: remaining.clamp(1, 100),
+          labelIds: ['INBOX'],
+          q: afterDate,
+          pageToken: pageToken,
+        );
+        final batch = response.messages ?? [];
+        debugPrint('[Sync] Gmail page returned ${batch.length} messages, nextPageToken=${response.nextPageToken}');
+        for (final ref in batch) {
+          if (ref.id != null) { ids.add(ref.id!); }
+        }
+        pageToken = response.nextPageToken;
+      } while (pageToken != null &&
+          pageToken.isNotEmpty &&
+          ids.length < _maxEmails);
+    } catch (e) {
+      debugPrint('[Sync] Gmail list error: $e');
+      rethrow;
+    }
 
     return ids;
   }
 
+  /// Raw body — text/plain preferred, text/html fallback. Cleaning lives in `preprocessEmailBody()`.
   String? _extractBody(gmail.MessagePart? part) {
-    if (part == null) { return null; }
-    if (part.mimeType == 'text/plain') {
+    final plain = _findPart(part, 'text/plain');
+    if (plain != null && plain.trim().isNotEmpty) return plain;
+
+    final html = _findPart(part, 'text/html');
+    if (html != null && html.trim().isNotEmpty) return html;
+
+    final fallback = part?.body?.data;
+    return fallback != null ? _decodeBase64(fallback) : null;
+  }
+
+  String? _findPart(gmail.MessagePart? part, String mimeType) {
+    if (part == null) return null;
+    if (part.mimeType == mimeType) {
       final data = part.body?.data;
-      if (data != null) { return _decodeBase64(data); }
+      if (data != null) return _decodeBase64(data);
     }
     for (final sub in part.parts ?? []) {
-      final result = _extractBody(sub);
-      if (result != null && result.trim().isNotEmpty) { return result; }
+      final result = _findPart(sub, mimeType);
+      if (result != null && result.trim().isNotEmpty) return result;
     }
-    final fallback = part.body?.data;
-    return fallback != null ? _decodeBase64(fallback) : null;
+    return null;
   }
 
   String _decodeBase64(String data) {
@@ -431,6 +653,9 @@ class SyncService {
     return null;
   }
 }
+
+/// Matches the `body_sanitized` column the extraction model was trained on.
+String preprocessEmailBody(String body) => SyncService._cleanBody(body);
 
 class _AuthClient extends http.BaseClient {
   _AuthClient(this._headers) : _inner = http.Client();

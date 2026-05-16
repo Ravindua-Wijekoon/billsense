@@ -6,34 +6,22 @@ import 'package:flutter/material.dart';
 import '../app_keys.dart';
 import '../models/app_notification.dart';
 
-/// Listens for agent notifications created in the last 60 seconds and surfaces
-/// them as styled floating cards without requiring the user to open the Alerts tab.
-///
-/// Priority mapping:
-///   high   → 8-second floating card, red accent, View + dismiss button
-///   medium → 5-second floating card, blue accent, View button
-///   low    → 3-second floating card, slate accent, no action
-///
-/// Tab / route navigation uses the [onSwitchTab] and [onPushSubscriptionDetail]
-/// callbacks defined in app_keys.dart (see that file for the rationale).
+/// Surfaces agent notifications created in the last 60s as floating cards.
+/// Navigates via [onSwitchTab] / [onPushSubscriptionDetail] from app_keys.dart.
 class NotificationBannerService {
   NotificationBannerService._();
 
   static StreamSubscription<QuerySnapshot>? _sub;
 
-  /// IDs of notifications already shown this session — prevents duplicate banners
-  /// if the snapshot fires multiple times for the same doc.
+  // De-dupe banners when the snapshot fires multiple times for the same doc.
   static final _shownIds = <String>{};
 
-  /// Start listening for new notifications for [userId].
-  /// Safe to call again on user switch — cancels any previous subscription first.
+  /// Safe to call again on user switch — cancels any previous subscription.
   static void startListening({required String userId}) {
     _sub?.cancel();
     _shownIds.clear();
 
-    // Only surface notifications created in the last 60 seconds so we don't
-    // flash banners for old docs on app launch. 60s covers the longest agent
-    // run (~50s with rate-limit delays). Limit 5 — agent produces max 3/run.
+    // 60s window avoids flashing old docs on app launch; covers the longest agent run (~50s).
     final cutoff = Timestamp.fromDate(
       DateTime.now().subtract(const Duration(seconds: 60)),
     );
@@ -56,13 +44,11 @@ class NotificationBannerService {
     });
   }
 
-  /// Stop listening — call from MainShell.dispose().
+  /// Call from MainShell.dispose().
   static void stopListening() {
     _sub?.cancel();
     _sub = null;
   }
-
-  // ── Private helpers ────────────────────────────────────────────────────────
 
   static void _show(AppNotification notification) {
     final messenger = scaffoldMessengerKey.currentState;
@@ -96,16 +82,7 @@ class NotificationBannerService {
     );
   }
 
-  /// Routes a deep_link value to the correct tab or screen.
-  ///
-  /// Supported formats (matching what notification_sender.py writes):
-  ///   billsense://notifications  → Alerts tab (index 2)
-  ///   billsense://dashboard      → Dashboard tab (index 0)
-  ///   tab:dashboard              → Dashboard tab (index 0)
-  ///   tab:notifications          → Alerts tab (index 2)
-  ///   tab:settings               → Settings tab (index 3)
-  ///   subscription:{docId}       → SubscriptionDetailScreen via onPushSubscriptionDetail
-  ///   null / anything else       → Alerts tab (index 2)
+  /// deep_link formats are written by notification_sender.py.
   static void _navigate(String? deepLink) {
     if (deepLink != null && deepLink.startsWith('subscription:')) {
       final docId = deepLink.substring('subscription:'.length);
@@ -165,7 +142,6 @@ class _BannerCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Type icon
             Container(
               width: 36,
               height: 36,
@@ -177,7 +153,6 @@ class _BannerCard extends StatelessWidget {
             ),
             const SizedBox(width: 12),
 
-            // Text content
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -220,7 +195,6 @@ class _BannerCard extends StatelessWidget {
               ),
             ),
 
-            // Actions
             const SizedBox(width: 8),
             if (showView)
               _ActionButton(
@@ -324,9 +298,7 @@ class _DismissButton extends StatelessWidget {
   }
 }
 
-// ── Notification type → icon mapping ─────────────────────────────────────────
-// Mirrors the _typeMap in notifications_screen.dart.
-
+// Mirrors _typeMap in notifications_screen.dart.
 IconData _typeIcon(String type) => switch (type) {
       'payment_failed'          => Icons.credit_card_off_rounded,
       'trial_ending'            => Icons.timer_rounded,

@@ -69,8 +69,7 @@ class ExtractionService {
       throw ApiUnavailableException('Cannot reach extraction API: $e');
     }
 
-    // The server now returns EMAIL_TYPE and PAYMENT_STATUS directly from the
-    // notebook's rule layers. Fall back to local inference only if missing.
+    // Server returns EMAIL_TYPE/PAYMENT_STATUS from rule layers; fall back to local inference only if missing.
     final emailType = _clean(fields['EMAIL_TYPE']) ??
         _inferEmailType(
           originalSubject,

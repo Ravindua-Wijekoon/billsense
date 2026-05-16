@@ -9,11 +9,7 @@ class FcmTokenService {
 
   static StreamSubscription<String>? _refreshSub;
 
-  /// Requests notification permission, fetches the current FCM token, and
-  /// writes it to `users/{userId}/fcm_token` in Firestore.
-  ///
-  /// Safe-fails on iOS Simulator (no APNs) and any other FCM errors — never
-  /// throws, never crashes the app.
+  /// Safe-fails on iOS Simulator (no APNs) and other FCM errors — never throws.
   static Future<void> registerToken(String userId) async {
     try {
       final messaging = FirebaseMessaging.instance;
@@ -35,7 +31,6 @@ class FcmTokenService {
         token = await messaging.getToken();
       } on FirebaseException catch (e) {
         if (_isApnsError(e)) {
-          // Expected on iOS Simulator — no Apple Developer account needed.
           debugPrint(
             '[FcmTokenService] APNS not available (no Apple Developer account)'
             ' — FCM token will not be registered. Expected on iOS Simulator.',
@@ -56,10 +51,7 @@ class FcmTokenService {
     }
   }
 
-  /// Starts listening for FCM token refreshes and writes the new token to
-  /// Firestore automatically. Call once from MainShell.initState().
-  ///
-  /// Returns the subscription so the caller can cancel it in dispose().
+  /// Call once from MainShell.initState(); cancel the returned subscription in dispose().
   static StreamSubscription<String> listenForTokenRefresh(String userId) {
     _refreshSub?.cancel();
     _refreshSub = FirebaseMessaging.instance.onTokenRefresh.listen(
@@ -68,7 +60,6 @@ class FcmTokenService {
         _writeToken(userId, token);
       },
       onError: (Object e) {
-        // Refresh errors are non-fatal — log and continue.
         debugPrint('[FcmTokenService] onTokenRefresh error: $e');
       },
     );
@@ -83,17 +74,13 @@ class FcmTokenService {
         .set({'fcm_token': null}, SetOptions(merge: true));
   }
 
-  // ── Private helpers ──────────────────────────────────────────────────────
-
-  /// Returns true for APNS-related errors that are expected on iOS Simulator.
   static bool _isApnsError(FirebaseException e) {
     if (e.code == 'apns-token-not-set') return true;
     final msg = (e.message ?? '').toLowerCase();
     return msg.contains('apns');
   }
 
-  /// A valid FCM token is a non-null, non-empty string of at least 20 chars.
-  /// Guards against writing placeholder values or empty strings to Firestore.
+  // Guards against writing placeholder or empty strings to Firestore.
   static bool _isValidToken(String? token) {
     return token != null && token.length >= 20;
   }

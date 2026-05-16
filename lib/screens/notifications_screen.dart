@@ -6,10 +6,6 @@ import 'package:intl/intl.dart';
 import '../app_keys.dart';
 import '../models/app_notification.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Notification type metadata
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _NotificationMeta {
   final IconData icon;
   final Color color;
@@ -61,19 +57,11 @@ _NotificationMeta _meta(String type) =>
     const _NotificationMeta(
         Icons.notifications_rounded, Color(0xFF64748B), 'Alert');
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Priority badge config
-// ─────────────────────────────────────────────────────────────────────────────
-
 Color _priorityColor(String p) => switch (p) {
       'high' => const Color(0xFFDC2626),
       'medium' => const Color(0xFFD97706),
       _ => const Color(0xFF059669),
     };
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Screen
-// ─────────────────────────────────────────────────────────────────────────────
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key, required this.userId});
@@ -208,7 +196,6 @@ class NotificationsScreen extends StatelessWidget {
         final notifications =
             docs.map(AppNotification.fromFirestore).toList();
 
-        // Separate high priority unread first
         final unread =
             notifications.where((n) => !n.isRead).toList();
         final read = notifications.where((n) => n.isRead).toList();
@@ -247,10 +234,6 @@ class NotificationsScreen extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Mark all read button
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _MarkAllReadButton extends StatelessWidget {
   const _MarkAllReadButton({required this.userId});
   final String userId;
@@ -284,10 +267,6 @@ class _MarkAllReadButton extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Section header
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
@@ -337,10 +316,6 @@ class _SectionHeader extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Notification card
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _NotificationCard extends StatelessWidget {
   const _NotificationCard({
@@ -402,7 +377,6 @@ class _NotificationCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Icon
               Container(
                 width: 44,
                 height: 44,
@@ -414,7 +388,6 @@ class _NotificationCard extends StatelessWidget {
               ),
               const SizedBox(width: 14),
 
-              // Content
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,10 +475,6 @@ class _NotificationCard extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Priority badge
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _PriorityBadge extends StatelessWidget {
   const _PriorityBadge({required this.priority});
   final String priority;
@@ -531,10 +500,6 @@ class _PriorityBadge extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Notification detail bottom sheet
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _NotificationDetail extends StatelessWidget {
   const _NotificationDetail({required this.notification});
@@ -687,10 +652,6 @@ class _NotificationDetail extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Empty / loading / error states
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _EmptyState extends StatelessWidget {
   const _EmptyState();
 
@@ -790,10 +751,6 @@ class _ErrorState extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Badge count widget — used in main.dart nav bar
-// ─────────────────────────────────────────────────────────────────────────────
-
 class NotificationBadge extends StatelessWidget {
   const NotificationBadge({super.key, required this.userId, required this.child});
 
@@ -821,12 +778,7 @@ class NotificationBadge extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Routes a deep_link value to the correct tab or screen via app_keys callbacks.
-/// Mirrors the logic in NotificationBannerService._navigate().
+/// Mirrors NotificationBannerService._navigate().
 void _navigateDeepLink(String? deepLink) {
   if (deepLink != null && deepLink.startsWith('subscription:')) {
     final docId = deepLink.substring('subscription:'.length);

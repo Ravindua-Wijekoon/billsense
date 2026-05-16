@@ -22,7 +22,6 @@ class ClassificationService {
     _initialized = true;
   }
 
-  /// Returns label + softmax confidence for both classes.
   Future<({bool isSubscription, double confidence, double score0, double score1})>
       classifyDetailed(String text) async {
     if (!_initialized) await initialize();
@@ -32,7 +31,9 @@ class ClassificationService {
     }
 
     try {
-      final (:inputIds, :attentionMask) = _tokenizer.tokenize(text);
+      final tokenized = _tokenizer.tokenize(text);
+      final inputIds = tokenized.inputIds;
+      final attentionMask = tokenized.attentionMask;
       final idsTensor = OrtValueTensor.createTensorWithDataList(
         Int64List.fromList(inputIds), [1, inputIds.length]);
       final maskTensor = OrtValueTensor.createTensorWithDataList(
@@ -55,7 +56,6 @@ class ClassificationService {
       }
       final s0 = (row[0] as num).toDouble();
       final s1 = (row[1] as num).toDouble();
-      // Softmax
       final e0 = _exp(s0 - (s0 > s1 ? s0 : s1));
       final e1 = _exp(s1 - (s0 > s1 ? s0 : s1));
       final sum = e0 + e1;
@@ -80,14 +80,15 @@ class ClassificationService {
     return result;
   }
 
-  /// Returns true if the text is classified as a subscription email (label=1).
   Future<bool> isSubscription(String text) async {
     if (!_initialized) await initialize();
     final session = _session;
     if (session == null) return false;
 
     try {
-      final (:inputIds, :attentionMask) = _tokenizer.tokenize(text);
+      final tokenized = _tokenizer.tokenize(text);
+      final inputIds = tokenized.inputIds;
+      final attentionMask = tokenized.attentionMask;
 
       final idsTensor = OrtValueTensor.createTensorWithDataList(
         Int64List.fromList(inputIds),
@@ -112,7 +113,6 @@ class ClassificationService {
 
       if (outputs.isEmpty || outputs.first == null) return false;
 
-      // Output is logits shaped [1, 2]: [[score_0, score_1]]
       final logits = outputs.first!.value as List?;
       for (final out in outputs) {
         out?.release();

@@ -7,6 +7,7 @@ import 'package:shimmer/shimmer.dart';
 import '../models/subscription.dart';
 import '../services/firestore_service.dart';
 import 'subscription_detail_screen.dart';
+import 'sync_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -85,12 +86,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            // ── Gradient header + stats card ─────────────────────────────────
             SliverToBoxAdapter(
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Gradient background
                   Container(
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -132,7 +131,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         SafeArea(
                           bottom: false,
                           child: Padding(
-                            // Extra 60px at bottom to make room for stats card
                             padding: const EdgeInsets.fromLTRB(24, 16, 24, 76),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -284,7 +282,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
 
-                  // Stats card — positioned to hang below the gradient
                   Positioned(
                     bottom: -44,
                     left: 20,
@@ -332,10 +329,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
 
-            // Spacer to account for the stats card overflow
             const SliverToBoxAdapter(child: SizedBox(height: 60)),
 
-            // ── Section header ───────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 20, 12),
@@ -353,8 +348,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     PopupMenuButton<String>(
                       icon: const Icon(Icons.more_horiz_rounded,
                           color: Color(0xFF94A3B8)),
-                      onSelected: (v) {
-                        if (v == 'full') _startSync();
+                      onSelected: (v) async {
+                        if (v == 'full') {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SyncScreen(
+                                account: widget.account,
+                                userId: widget.userId,
+                                fullSync: true,
+                              ),
+                            ),
+                          );
+                          await _load();
+                        }
                       },
                       itemBuilder: (_) => const [
                         PopupMenuItem(
@@ -368,7 +374,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
 
-            // ── Subscription list ────────────────────────────────────────────
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
               sliver: SliverList.separated(
@@ -468,18 +473,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 32),
               FilledButton.icon(
-                onPressed: (_syncing || widget.onSyncNow == null) ? null : _startSync,
-                icon: _syncing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.sync_rounded, size: 18),
-                label: Text(_syncing ? 'Syncing…' : 'Sync emails'),
+                onPressed: _syncing ? null : () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => SyncScreen(
+                        account: widget.account,
+                        userId: widget.userId,
+                        fullSync: true,
+                      ),
+                    ),
+                  );
+                  await _load();
+                },
+                icon: const Icon(Icons.sync_rounded, size: 18),
+                label: const Text('Sync emails'),
               ),
             ],
           ),
@@ -539,8 +546,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-// ── Stat item ────────────────────────────────────────────────────────────────
-
 class _StatItem extends StatelessWidget {
   const _StatItem({
     required this.label,
@@ -585,8 +590,6 @@ class _StatItem extends StatelessWidget {
     );
   }
 }
-
-// ── Subscription card ─────────────────────────────────────────────────────────
 
 const _avatarColors = [
   Color(0xFF1D4ED8),
@@ -634,7 +637,6 @@ class _SubscriptionCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            // Colored avatar
             Container(
               width: 46,
               height: 46,
@@ -662,7 +664,6 @@ class _SubscriptionCard extends StatelessWidget {
             ),
             const SizedBox(width: 14),
 
-            // Info
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -731,7 +732,6 @@ class _SubscriptionCard extends StatelessWidget {
             ),
             const SizedBox(width: 10),
 
-            // Status badge
             _StatusBadge(status: sub.paymentStatus),
           ],
         ),
@@ -739,8 +739,6 @@ class _SubscriptionCard extends StatelessWidget {
     );
   }
 }
-
-// ── Status badge ──────────────────────────────────────────────────────────────
 
 class _StatusBadge extends StatelessWidget {
   const _StatusBadge({this.status});

@@ -1,6 +1,18 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 
+class TokenizerOutput {
+  final List<int> inputIds;
+  final List<int> attentionMask;
+  final List<(int, int)> offsetMapping;
+
+  const TokenizerOutput({
+    required this.inputIds,
+    required this.attentionMask,
+    required this.offsetMapping,
+  });
+}
+
 class TokenizerService {
   static const int _clsId = 101;
   static const int _sepId = 102;
@@ -19,77 +31,140 @@ class TokenizerService {
     _vocab = vocabRaw.map((k, v) => MapEntry(k, v as int));
   }
 
-  ({List<int> inputIds, List<int> attentionMask}) tokenize(String text) {
+  // vocab.txt: one token per line, line index = token id.
+  Future<void> loadFromVocabTxt(String assetPath) async {
+    if (_vocab != null) return;
+    final raw = await rootBundle.loadString(assetPath);
+    final lines = raw.split('\n');
+    final vocab = <String, int>{};
+    for (int i = 0; i < lines.length; i++) {
+      final token = lines[i].trimRight();
+      if (token.isNotEmpty) vocab[token] = i;
+    }
+    _vocab = vocab;
+  }
+
+  TokenizerOutput tokenize(String text) {
     assert(_vocab != null, 'Call load() before tokenize()');
     final vocab = _vocab!;
 
-    // Normalize: lowercase, collapse whitespace
-    final normalized = text.toLowerCase().trim();
-
-    // Split on whitespace and basic punctuation
-    final rawTokens = normalized
-        .split(RegExp(r'[\s\t\n\r]+'))
-        .expand((word) => _splitOnPunct(word))
-        .toList();
-
-    // Reserve 2 slots for [CLS] and [SEP]
-    final maxBody = _maxLen - 2;
-    final tokens = rawTokens.length > maxBody
-        ? rawTokens.sublist(0, maxBody)
-        : rawTokens;
+    // Lowercase but don't trim — preserve offsetMapping indices into the original text.
+    final lowered = text.toLowerCase();
 
     final ids = <int>[_clsId];
-    for (final tok in tokens) {
-      ids.add(_wordpieceLookup(tok, vocab));
+    final offsets = <(int, int)>[(-1, -1)];
+
+    int pos = 0;
+    final len = lowered.length;
+
+    while (pos < len && ids.length < _maxLen - 1) {
+      while (pos < len && _isWhitespace(lowered[pos])) { pos++; }
+      if (pos >= len) break;
+
+      final wordStart = pos;
+      while (pos < len && !_isWhitespace(lowered[pos])) { pos++; }
+      final wordEnd = pos;
+
+      final word = lowered.substring(wordStart, wordEnd);
+      final punctPieces = _splitOnPunctWithOffsets(word, wordStart);
+
+      for (final (piece, pieceStart, pieceEnd) in punctPieces) {
+        if (ids.length >= _maxLen - 1) break;
+
+        final wpPieces = _wordpieceDecompose(piece, vocab);
+
+        if (wpPieces.length == 1 && wpPieces[0] == '[UNK]') {
+          ids.add(_unkId);
+          offsets.add((pieceStart, pieceEnd));
+        } else {
+          int charPos = pieceStart;
+          for (final wp in wpPieces) {
+            if (ids.length >= _maxLen - 1) break;
+            final pieceText = wp.startsWith('##') ? wp.substring(2) : wp;
+            ids.add(vocab[wp] ?? _unkId);
+            offsets.add((charPos, charPos + pieceText.length));
+            charPos += pieceText.length;
+          }
+        }
+      }
     }
+
     ids.add(_sepId);
+    offsets.add((-1, -1));
 
     final realLen = ids.length;
     while (ids.length < _maxLen) {
       ids.add(_padId);
+      offsets.add((-1, -1));
     }
 
-    final mask = List<int>.generate(
-      _maxLen,
-      (i) => i < realLen ? 1 : 0,
-    );
+    final mask = List<int>.generate(_maxLen, (i) => i < realLen ? 1 : 0);
 
-    return (inputIds: ids, attentionMask: mask);
+    return TokenizerOutput(inputIds: ids, attentionMask: mask, offsetMapping: offsets);
   }
 
-  int _wordpieceLookup(String token, Map<String, int> vocab) {
-    // Direct match
-    if (vocab.containsKey(token)) return vocab[token]!;
+  // Greedy longest-match WordPiece; returns ['[UNK]'] if decomposition fails.
+  List<String> _wordpieceDecompose(String token, Map<String, int> vocab) {
+    if (token.isEmpty) return [];
+    if (vocab.containsKey(token)) return [token];
 
-    // Try subword decomposition (longest-match greedy)
-    if (token.length > 1) {
-      for (int end = token.length; end >= 1; end--) {
-        final prefix = token.substring(0, end);
-        if (vocab.containsKey(prefix)) return vocab[prefix]!;
+    final pieces = <String>[];
+    int start = 0;
+    bool isFirst = true;
+
+    while (start < token.length) {
+      int end = token.length;
+      String? found;
+
+      while (end > start) {
+        final sub = isFirst
+            ? token.substring(start, end)
+            : '##${token.substring(start, end)}';
+        if (vocab.containsKey(sub)) {
+          found = sub;
+          break;
+        }
+        end--;
       }
+
+      if (found == null) return ['[UNK]'];
+      pieces.add(found);
+      start = end;
+      isFirst = false;
     }
 
-    return _unkId;
+    return pieces;
   }
 
-  List<String> _splitOnPunct(String word) {
+  // wordOffset = start of this word in the full lowered string.
+  List<(String, int, int)> _splitOnPunctWithOffsets(String word, int wordOffset) {
     if (word.isEmpty) return [];
-    final parts = <String>[];
+    final parts = <(String, int, int)>[];
+    var currentStart = 0;
     var current = StringBuffer();
-    for (final ch in word.split('')) {
+
+    for (int i = 0; i < word.length; i++) {
+      final ch = word[i];
       if (_isPunct(ch)) {
         if (current.isNotEmpty) {
-          parts.add(current.toString());
+          parts.add((current.toString(), wordOffset + currentStart, wordOffset + i));
           current.clear();
         }
-        parts.add(ch);
+        parts.add((ch, wordOffset + i, wordOffset + i + 1));
+        currentStart = i + 1;
       } else {
         current.write(ch);
       }
     }
-    if (current.isNotEmpty) parts.add(current.toString());
-    return parts.where((s) => s.isNotEmpty).toList();
+    if (current.isNotEmpty) {
+      parts.add((current.toString(), wordOffset + currentStart, wordOffset + word.length));
+    }
+
+    return parts.where((t) => t.$1.isNotEmpty).toList();
   }
+
+  bool _isWhitespace(String ch) =>
+      ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r';
 
   bool _isPunct(String ch) {
     const puncts = '!"#\$%&()*+,-./:;<=>?@[\\]^_{|}~';

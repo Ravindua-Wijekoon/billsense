@@ -81,6 +81,9 @@ flutter:
   assets:
     - assets/models/subscription_classifier.onnx
     - assets/tokenizer.json
+    - assets/models/ner_sanitizer/ner_sanitization_model.onnx
+    - assets/models/ner_sanitizer/vocab.txt
+    - assets/models/ner_sanitizer/tokenizer_config.json
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

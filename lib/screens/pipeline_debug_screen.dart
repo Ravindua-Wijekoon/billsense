@@ -4,6 +4,7 @@ import '../services/classification_service.dart';
 import '../services/extraction_service.dart';
 import '../services/firestore_service.dart';
 import '../services/sanitization_service.dart';
+import '../services/sync_service.dart';
 
 const _sampleEmail = '''SUBJECT: Your Netflix subscription receipt
 
@@ -91,9 +92,13 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
     });
 
     _log('Pipeline started. userId=${widget.userId}');
-    final text = _controller.text.trim();
+    final rawInput = _controller.text.trim();
+    // Mirror the production pipeline so the debug view matches what the model sees.
+    final text = preprocessEmailBody(rawInput);
+    if (text.length != rawInput.length) {
+      _log('Preprocess: ${rawInput.length} → ${text.length} chars after cleanup');
+    }
 
-    // Stage 1: Classification
     _log('Stage 1: initializing classifier...');
     setState(() => _classifyState = _StageState.running);
     try {
@@ -118,10 +123,19 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
       return;
     }
 
-    // Stage 2: Sanitization (always run)
-    _log('Stage 2: sanitizing text...');
+    _log('Stage 2: loading NER model...');
     setState(() => _sanitizeState = _StageState.running);
-    await Future.delayed(const Duration(milliseconds: 100));
+    try {
+      await _sanitizer.load();
+    } catch (e) {
+      _log('Stage 2 load ERROR: $e');
+      setState(() {
+        _sanitizeState = _StageState.error;
+        _running = false;
+      });
+      return;
+    }
+    _log('Stage 2: running sanitization...');
     final sanitized = _sanitizer.sanitize(text);
     _log('Stage 2: done. original=${text.length} chars → sanitized=${sanitized.length} chars');
     setState(() {
@@ -135,7 +149,6 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
       return;
     }
 
-    // Stage 3: Extraction
     _log('Stage 3: sending to extraction API at 127.0.0.1:8001...');
     setState(() => _extractState = _StageState.running);
     try {
@@ -163,7 +176,6 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
 
     final extraction = _extraction!;
 
-    // Stage 4: Firestore
     setState(() => _dbState = _StageState.running);
     if (!extraction.hasServiceName) {
       _log('Stage 4: skipped — no service name in extraction result');
@@ -251,7 +263,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
             theme,
             index: 2,
             title: 'Sanitization',
-            subtitle: 'Regex + NER approximation (on-device)',
+            subtitle: 'Regex + NER DistilBERT INT8 (on-device)',
             icon: Icons.security_rounded,
             state: _sanitizeState,
             content: _sanitizeContent(theme),
@@ -518,7 +530,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
     if (_sanitized == null) return null;
 
     final original = _controller.text.trim();
-    final redactedCount = RegExp(r'\[(EMAIL|PHONE|CARD|CARD_LAST4|URL|POSTCODE|PERSON|LOCATION|ORG)\]')
+    final redactedCount = RegExp(r'\[(EMAIL|PHONE|CARD|CARD_LAST4|URL|POSTCODE|NAME|ADDRESS)\]')
         .allMatches(_sanitized!)
         .length;
 
@@ -569,7 +581,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
   }
 
   Widget _redactedChips(ThemeData theme) {
-    final tags = RegExp(r'\[(EMAIL|PHONE|CARD|CARD_LAST4|URL|POSTCODE|PERSON|LOCATION|ORG)\]')
+    final tags = RegExp(r'\[(EMAIL|PHONE|CARD|CARD_LAST4|URL|POSTCODE|NAME|ADDRESS)\]')
         .allMatches(_sanitized!)
         .map((m) => m.group(0)!)
         .toSet()

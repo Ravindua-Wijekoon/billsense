@@ -297,7 +297,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ],
                         ),
                         const Spacer(),
-                        // Background sync status badge
                         Container(
                           padding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 5),

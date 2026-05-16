@@ -9,10 +9,6 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/audit_log_service.dart';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Onboarding entry point
-// ─────────────────────────────────────────────────────────────────────────────
-
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
     super.key,
@@ -178,10 +174,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Dot progress indicator
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _PageIndicator extends StatelessWidget {
   const _PageIndicator({
     required this.current,
@@ -225,10 +217,6 @@ class _PageIndicator extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 1 — What is BillSense?
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _WhatIsPage extends StatefulWidget {
   const _WhatIsPage({required this.onNext});
   final VoidCallback onNext;
@@ -264,13 +252,11 @@ class _WhatIsPageState extends State<_WhatIsPage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Fixed-height illustration
         SizedBox(
           height: 260,
           child: _BillSenseIllustration(),
         ),
 
-        // Scrollable content + pinned button
         Expanded(
           child: Column(
             children: [
@@ -346,7 +332,6 @@ class _WhatIsPageState extends State<_WhatIsPage>
                 ),
               ),
 
-              // Pinned button
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 36),
                 child: SizedBox(
@@ -403,10 +388,6 @@ class _FeatureRow extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 1 Illustration — floating subscription cards
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _BillSenseIllustration extends StatefulWidget {
   @override
   State<_BillSenseIllustration> createState() => _BillSenseIllustrationState();
@@ -443,7 +424,6 @@ class _BillSenseIllustrationState extends State<_BillSenseIllustration>
       ),
       child: Stack(
         children: [
-          // Background blobs
           Positioned(
             top: -40,
             right: -40,
@@ -469,7 +449,6 @@ class _BillSenseIllustrationState extends State<_BillSenseIllustration>
             ),
           ),
 
-          // Central phone mockup
           Center(
             child: AnimatedBuilder(
               animation: _float,
@@ -484,7 +463,6 @@ class _BillSenseIllustrationState extends State<_BillSenseIllustration>
             ),
           ),
 
-          // Floating badge cards
           AnimatedBuilder(
             animation: _float,
             builder: (ctx, _) {
@@ -674,10 +652,6 @@ class _FloatingBadge extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 2 — Privacy First
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _PrivacyPage extends StatefulWidget {
   const _PrivacyPage({required this.onNext});
   final VoidCallback onNext;
@@ -715,13 +689,11 @@ class _PrivacyPageState extends State<_PrivacyPage>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Fixed-height illustration
         SizedBox(
           height: 260,
           child: _PrivacyIllustration(),
         ),
 
-        // Scrollable content + pinned button
         Expanded(
           child: Column(
             children: [
@@ -796,7 +768,6 @@ class _PrivacyPageState extends State<_PrivacyPage>
                 ),
               ),
 
-              // Pinned button
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 8, 28, 36),
                 child: SizedBox(
@@ -855,10 +826,6 @@ class _PrivacyPill extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 2 Illustration — Privacy shield
-// ─────────────────────────────────────────────────────────────────────────────
 
 class _PrivacyIllustration extends StatefulWidget {
   @override
@@ -927,7 +894,6 @@ class _PrivacyIllustrationState extends State<_PrivacyIllustration>
                 return Stack(
                   alignment: Alignment.center,
                   children: [
-                    // Pulse rings
                     Container(
                       width: 170 + _pulse.value * 20,
                       height: 170 + _pulse.value * 20,
@@ -967,7 +933,6 @@ class _PrivacyIllustrationState extends State<_PrivacyIllustration>
               ),
             ),
           ),
-          // Corner badges
           Positioned(
             top: 60,
             right: 30,
@@ -1046,10 +1011,6 @@ class _PrivacyChip extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 3 — Terms & Conditions
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _TermsPage extends StatelessWidget {
   const _TermsPage({
     required this.scrollController,
@@ -1069,7 +1030,6 @@ class _TermsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Compact hero
         Container(
           height: 220,
           decoration: const BoxDecoration(
@@ -1082,7 +1042,6 @@ class _TermsPage extends StatelessWidget {
           child: _TermsIllustration(),
         ),
 
-        // T&C content
         Expanded(
           child: Column(
             children: [
@@ -1344,10 +1303,6 @@ For questions about these terms, contact us through the app's support channel.
 By tapping "I Accept & Continue", you acknowledge that you have read, understood, and agree to be bound by these Terms and Conditions.
 ''';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Thank You Screen — shown when user declines T&C
-// ─────────────────────────────────────────────────────────────────────────────
-
 class ThankYouScreen extends StatelessWidget {
   const ThankYouScreen({super.key});
 
@@ -1364,7 +1319,6 @@ class ThankYouScreen extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const Spacer(),
-                // Illustration
                 Container(
                   width: 120,
                   height: 120,

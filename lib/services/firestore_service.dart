@@ -5,8 +5,6 @@ import 'extraction_service.dart';
 class FirestoreService {
   final _db = FirebaseFirestore.instance;
 
-  // ── subscriptions collection ───────────────────────────────────────────────
-
   Future<List<Subscription>> getSubscriptions(String userId) async {
     final snap = await _db
         .collection('subscriptions')
@@ -54,12 +52,10 @@ class FirestoreService {
         'email_count': currentCount + 1,
       };
 
-      // Upsert: merge so existing fields not in this email are preserved.
+      // Merge so existing fields not in this email are preserved.
       tx.set(ref, data, SetOptions(merge: true));
     });
   }
-
-  // ── subscription_events collection ─────────────────────────────────────────
 
   Future<void> addEvent({
     required String userId,
@@ -96,8 +92,6 @@ class FirestoreService {
     return snap.docs.map(SubscriptionEvent.fromFirestore).toList();
   }
 
-  // ── users collection ──────────────────────────────────────────────────────
-
   Future<bool> hasCompletedOnboarding(String userId) async {
     try {
       final doc = await _db.collection('users').doc(userId).get();
@@ -117,8 +111,6 @@ class FirestoreService {
     }
   }
 
-  // ── notifications collection ───────────────────────────────────────────────
-
   Stream<int> unreadNotificationCount(String userId) {
     return _db
         .collection('notifications')
@@ -127,8 +119,6 @@ class FirestoreService {
         .snapshots()
         .map((s) => s.docs.length);
   }
-
-  // ── helpers ────────────────────────────────────────────────────────────────
 
   String _buildDocId(String userId, String service, String plan) {
     final safeUser = _slug(userId);
