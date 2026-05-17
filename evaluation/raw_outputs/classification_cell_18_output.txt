@@ -1,0 +1,23 @@
+Email Type Detection Accuracy: 0.7350
+
+=== Per-Type Classification Report ===
+                           precision    recall  f1-score   support
+
+          payment_failure       0.89      0.62      0.73        13
+     billing_confirmation       0.93      0.74      0.82        19
+         renewal_reminder       0.43      0.83      0.57        12
+cancellation_confirmation       1.00      1.00      1.00         7
+        free_trial_ending       1.00      0.78      0.88         9
+   plan_upgrade_downgrade       1.00      0.67      0.80        12
+      refund_confirmation       1.00      1.00      1.00         8
+    payment_method_update       0.43      0.43      0.43         7
+     promotional_discount       0.89      0.85      0.87        20
+subscription_confirmation       1.00      0.40      0.57        10
+
+                micro avg       0.80      0.74      0.77       117
+                macro avg       0.86      0.73      0.77       117
+             weighted avg       0.87      0.74      0.77       117
+
+
+<Figure size 1200x1000 with 2 Axes>
+Saved output/email_type_confusion_matrix.png

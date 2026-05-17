@@ -1,0 +1,37 @@
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+
+<IPython.core.display.HTML object>
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.18it/s]
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.56it/s]
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.36it/s]
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.31it/s]
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.55it/s]
+
+
+=== Training Complete ===
+Total steps:          535
+Training loss:        0.2346
+Runtime (s):          610.0
+Samples/sec:          13.9
+
+=== Epoch Log ===
+{'loss': 0.36364557141455534, 'grad_norm': 0.10663178563117981, 'learning_rate': 1.709163346613546e-05, 'epoch': 1.0, 'step': 107}
+{'eval_loss': 0.2183123379945755, 'eval_accuracy': 0.9905660377358491, 'eval_precision': 0.9830508474576272, 'eval_recall': 1.0, 'eval_f1': 0.9914529914529915, 'eval_runtime': 3.7357, 'eval_samples_per_second': 56.75, 'eval_steps_per_second': 3.748, 'epoch': 1.0, 'step': 107}
+{'loss': 0.207958916637385, 'grad_norm': 0.04622063785791397, 'learning_rate': 1.2828685258964144e-05, 'epoch': 2.0, 'step': 214}
+{'eval_loss': 0.23368112742900848, 'eval_accuracy': 0.9858490566037735, 'eval_precision': 0.9747899159663865, 'eval_recall': 1.0, 'eval_f1': 0.9872340425531915, 'eval_runtime': 4.7711, 'eval_samples_per_second': 44.434, 'eval_steps_per_second': 2.934, 'epoch': 2.0, 'step': 214}
+{'loss': 0.20240453916175344, 'grad_norm': 0.039714664220809937, 'learning_rate': 8.56573705179283e-06, 'epoch': 3.0, 'step': 321}
+{'eval_loss': 0.20450903475284576, 'eval_accuracy': 0.9952830188679245, 'eval_precision': 0.9914529914529915, 'eval_recall': 1.0, 'eval_f1': 0.9957081545064378, 'eval_runtime': 4.7533, 'eval_samples_per_second': 44.6, 'eval_steps_per_second': 2.945, 'epoch': 3.0, 'step': 321}
+{'loss': 0.19963594240562937, 'grad_norm': 0.056023970246315, 'learning_rate': 4.302788844621514e-06, 'epoch': 4.0, 'step': 428}
+{'eval_loss': 0.19931648671627045, 'eval_accuracy': 1.0, 'eval_precision': 1.0, 'eval_recall': 1.0, 'eval_f1': 1.0, 'eval_runtime': 4.8576, 'eval_samples_per_second': 43.643, 'eval_steps_per_second': 2.882, 'epoch': 4.0, 'step': 428}
+{'loss': 0.1991499071923372, 'grad_norm': 0.1161983534693718, 'learning_rate': 3.984063745019921e-08, 'epoch': 5.0, 'step': 535}
+{'eval_loss': 0.1993214637041092, 'eval_accuracy': 1.0, 'eval_precision': 1.0, 'eval_recall': 1.0, 'eval_f1': 1.0, 'eval_runtime': 4.5545, 'eval_samples_per_second': 46.547, 'eval_steps_per_second': 3.074, 'epoch': 5.0, 'step': 535}
+{'train_runtime': 610.0099, 'train_samples_per_second': 13.934, 'train_steps_per_second': 0.877, 'total_flos': 562986444288000.0, 'train_loss': 0.23455897536233206, 'epoch': 5.0, 'step': 535}

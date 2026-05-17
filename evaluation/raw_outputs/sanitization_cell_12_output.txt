@@ -1,0 +1,20 @@
+===========================================================================
+BillSense Sanitization NER — Notebook 01 Artefacts
+===========================================================================
+  Artefact                                    Size   Relative path
+  -----------------------------------------------------------------------
+  ✓ Fine-tuned PyTorch model                249.6 MB   models/distilbert-ner-sanitization/best_model
+  ✓ ONNX FP32 model                         249.7 MB   models/distilbert-ner-sanitization/onnx
+  ✓ ONNX INT8 quantized model                63.4 MB   models/distilbert-ner-sanitization/onnx_int8
+  ✓ Test-set evaluation (FP32)                  2 KB   models/distilbert-ner-sanitization/eval_results.json
+  ✓ Regex vs NER comparison                     0 KB   models/distilbert-ner-sanitization/regex_vs_ner_comparison.json
+  ✓ INT8 vs FP32 comparison                     1 KB   models/distilbert-ner-sanitization/int8_vs_fp32_comparison.json
+===========================================================================
+
+All artefacts present. Ready for Flutter integration.
+
+Flutter integration — required files from onnx_int8/:
+  ✓ model_quantized.onnx                62.6 MB
+  ✓ tokenizer.json                      0.6 MB
+  ✓ vocab.txt                           0.2 MB
+  ✓ tokenizer_config.json               1 KB

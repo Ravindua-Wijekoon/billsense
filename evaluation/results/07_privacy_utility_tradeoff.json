@@ -1,0 +1,46 @@
+{
+  "_auto_generated": "Auto-collected from privacy_utility_results.json. Do not edit by hand.",
+  "evaluation_name": "Privacy-Utility Tradeoff — Raw vs Sanitized extraction accuracy",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/privacy_utility_results.json"
+  ],
+  "date_measured": "from privacy_utility_results.json; date not embedded",
+  "methodology": "200 randomly-sampled emails (seed=42). Each sent to the extraction API twice: condition A_raw = raw unsanitized text, condition C_sanitized = regex Stage 5a + DistilBERT NER Stage 5b applied first. Per-field token-level F1 computed against ground truth, skipping NaN. Overall F1 = mean across 5 fields. Compared to Pal et al. (2024) — 2.2% degradation threshold for accepting a privacy-preserving pre-processing step.",
+  "threshold_source": "Pal et al. (2024) — 2.2% degradation threshold",
+  "metrics": {
+    "sample_size": 200,
+    "random_seed": 42,
+    "overall_delta_f1": 0.0032,
+    "degradation_pct": 0.45,
+    "within_threshold": true,
+    "A_raw": {
+      "overall_f1": 0.7077,
+      "fields": {
+        "SERVICE_NAME":   {"token_f1": 0.8333, "support": 200},
+        "AMOUNT":         {"token_f1": 0.4727, "support": 165},
+        "RENEWAL_DATE":   {"token_f1": 0.9889, "support": 60},
+        "PLAN_TYPE":      {"token_f1": 0.6686, "support": 92},
+        "PAYMENT_STATUS": {"token_f1": 0.575,  "support": 200}
+      }
+    },
+    "C_sanitized": {
+      "overall_f1": 0.7109,
+      "fields": {
+        "SERVICE_NAME":   {"token_f1": 0.8383, "support": 200, "delta_vs_raw": 0.005},
+        "AMOUNT":         {"token_f1": 0.4727, "support": 165, "delta_vs_raw": 0.0},
+        "RENEWAL_DATE":   {"token_f1": 1.0,    "support": 60,  "delta_vs_raw": 0.0111},
+        "PLAN_TYPE":      {"token_f1": 0.6686, "support": 92,  "delta_vs_raw": 0.0},
+        "PAYMENT_STATUS": {"token_f1": 0.575,  "support": 200, "delta_vs_raw": 0.0}
+      }
+    }
+  },
+  "paper_finding": "Sanitization with regex+NER causes +0.0032 absolute F1 change (i.e., a slight IMPROVEMENT of 0.45%) on the extraction task — well within Pal et al.'s 2.2% degradation threshold. PII removal is therefore utility-preserving for the BillSense extraction pipeline.",
+  "honest_limitations": [
+    "The 'improvement' is +0.0032 absolute F1 — within run-to-run variance. The correct framing is 'no measurable degradation', not 'improvement'.",
+    "Only the LLM-based extraction API was evaluated, not the on-device spaCy pipeline. Results may not generalize.",
+    "PII-rich fields (PERSON name, email address) are explicitly redacted before extraction; the 5 measured fields (SERVICE_NAME, AMOUNT, RENEWAL_DATE, PLAN_TYPE, PAYMENT_STATUS) are not typically PII themselves, so loss is bounded by design.",
+    "There is no condition B (e.g., regex-only or NER-only) in the saved results — only fully-sanitized vs fully-raw."
+  ],
+  "raw_output_excerpt": "experiment: privacy_utility_tradeoff\nsample_size: 200\nA_raw overall_f1: 0.7077\nC_sanitized overall_f1: 0.7109\noverall_delta_f1: 0.0032\ndegradation_pct: 0.45\nwithin_threshold: true"
+}

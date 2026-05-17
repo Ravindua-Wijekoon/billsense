@@ -1,0 +1,42 @@
+{
+  "_auto_generated": "Auto-collected from notebook outputs. Do not edit by hand.",
+  "evaluation_name": "PII Sanitization NER — DistilBERT fine-tuning (training-time)",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/notebooks/01_finetune_ner_sanitization.ipynb"
+  ],
+  "date_measured": "from notebook (saved cells); date not embedded",
+  "model": {
+    "base": "dslim/distilbert-NER (re-initialized classification head, 11 labels: BIO over 5 entity types)",
+    "trainable_parameters": 65199371,
+    "training_epochs": 5,
+    "training_steps": 320,
+    "device": "mps",
+    "final_train_loss": 0.0542,
+    "runtime_seconds": 587.0,
+    "samples_per_second": 8.7
+  },
+  "entity_types": ["PERSON", "EMAIL", "PHONE", "CARD", "ADDRESS"],
+  "methodology": "DistilBERT token classification fine-tuned on labelled emails. Validation F1 logged per epoch.",
+  "metrics": {
+    "per_epoch_val_f1": [
+      {"epoch": 1, "val_f1": 0.8429},
+      {"epoch": 2, "val_f1": 0.9358},
+      {"epoch": 3, "val_f1": 0.9585},
+      {"epoch": 4, "val_f1": 0.9620},
+      {"epoch": 5, "val_f1": 0.9644}
+    ],
+    "model_artefact_sizes_mb": {
+      "pytorch_best_model": 249.6,
+      "onnx_fp32": 249.7,
+      "onnx_int8": 63.4,
+      "size_reduction_int8_vs_fp32_pct": 74.6
+    }
+  },
+  "honest_limitations": [
+    "Validation F1 (0.9644 at epoch 5) is on the in-training validation split; test-set F1 (0.97) is reported separately in 05_sanitization_ner_test_set.json.",
+    "Training was capped at 5 epochs — there is no early-stopping evidence that more epochs would not help further (val F1 was still increasing).",
+    "ADDRESS class had only 66 total spans in the dataset; sample is small."
+  ],
+  "raw_output_excerpt": "Per-epoch validation F1:\n  Epoch 1  val F1=0.8429\n  Epoch 2  val F1=0.9358\n  Epoch 3  val F1=0.9585\n  Epoch 4  val F1=0.9620\n  Epoch 5  val F1=0.9644"
+}

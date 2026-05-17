@@ -1,0 +1,107 @@
+{
+  "_auto_generated": "Auto-collected from existing training outputs. Do not edit by hand.",
+  "evaluation_name": "Subscription Information Extraction — spaCy NER, held-out test set",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/model-best/meta.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/model-last/meta.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/test_results.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/combined_pipeline_results.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/training_log.txt",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/billsense_extraction_v2.ipynb"
+  ],
+  "date_measured": "from notebook (saved cells); not embedded in artefacts",
+  "model": {
+    "architecture": "spaCy 3 NER pipeline (CPU)",
+    "spacy_version_constraint": ">=3.7.4,<3.8.0",
+    "labels": ["AMOUNT","CURRENCY","FAILURE_REASON","LAST_ACCESS_DATE","NEW_PLAN","OLD_PLAN","PLAN_TYPE","RENEWAL_DATE","SERVICE_NAME"],
+    "max_epochs_configured": 50,
+    "patience": 3000,
+    "dropout": 0.2,
+    "initial_lr": 0.001,
+    "training_steps_observed": 5700
+  },
+  "methodology": "Entity-level seqeval-style scoring (P/R/F1) on a held-out test split of 124 documents. Dev-set metrics during training reported separately from model-best/meta.json.",
+  "metrics": {
+    "test_set_held_out_n_124": {
+      "overall": {
+        "precision": 0.8784,
+        "recall": 0.8892,
+        "f1": 0.8838,
+        "tp": 289,
+        "fp": 40,
+        "fn": 36
+      },
+      "per_label": {
+        "AMOUNT":           {"precision": 0.8491, "recall": 0.8824, "f1": 0.8654, "tp": 45, "fp": 8, "fn": 6},
+        "CURRENCY":         {"precision": 0.9149, "recall": 0.9348, "f1": 0.9247, "tp": 43, "fp": 4, "fn": 3},
+        "FAILURE_REASON":   {"precision": 0.3333, "recall": 0.4,    "f1": 0.3636, "tp": 2,  "fp": 4, "fn": 3},
+        "LAST_ACCESS_DATE": {"precision": 1.0,    "recall": 1.0,    "f1": 1.0,    "tp": 4,  "fp": 0, "fn": 0},
+        "NEW_PLAN":         {"precision": 1.0,    "recall": 0.5714, "f1": 0.7273, "tp": 4,  "fp": 0, "fn": 3},
+        "OLD_PLAN":         {"precision": 0.75,   "recall": 0.6,    "f1": 0.6667, "tp": 3,  "fp": 1, "fn": 2},
+        "PLAN_TYPE":        {"precision": 0.8621, "recall": 0.8621, "f1": 0.8621, "tp": 50, "fp": 8, "fn": 8},
+        "RENEWAL_DATE":     {"precision": 0.8302, "recall": 0.9778, "f1": 0.8980, "tp": 44, "fp": 9, "fn": 1},
+        "SERVICE_NAME":     {"precision": 0.94,   "recall": 0.9038, "f1": 0.9216, "tp": 94, "fp": 6, "fn": 10}
+      }
+    },
+    "model_best_dev_set": {
+      "note": "From model-best/meta.json — measured on dev/validation split during training.",
+      "ents_f": 0.8849,
+      "ents_p": 0.8953,
+      "ents_r": 0.8747,
+      "ner_loss_final": 353.55
+    },
+    "model_last_dev_set": {
+      "note": "From model-last/meta.json — final checkpoint, generally worse than best.",
+      "ents_f": 0.8602,
+      "ents_p": 0.8731,
+      "ents_r": 0.8476,
+      "ner_loss_final": 273.17
+    },
+    "training_progression_selected_steps": [
+      {"epoch": 0,  "step": 100,  "loss": 1374.80, "f": 42.29},
+      {"epoch": 0,  "step": 600,  "loss": 442.33,  "f": 74.28},
+      {"epoch": 6,  "step": 2000, "loss": 764.51,  "f": 83.23},
+      {"epoch": 11, "step": 2500, "loss": 761.61,  "f": 85.31},
+      {"epoch": 29, "step": 4000, "loss": 442.55,  "f": 86.94},
+      {"epoch": 37, "step": 4700, "loss": 353.55,  "f": 88.49, "note": "global best F"},
+      {"epoch": 43, "step": 5200, "loss": 315.41,  "f": 87.88},
+      {"epoch": 49, "step": 5700, "loss": 273.17,  "f": 86.02, "note": "final/model-last"}
+    ],
+    "combined_pipeline_test_set": {
+      "test_docs": 124,
+      "email_type_accuracy_rule_based": 0.5565,
+      "ner_overall_f1": 0.8838,
+      "ner_overall_precision": 0.8784,
+      "ner_overall_recall": 0.8892,
+      "end_to_end_accuracy": 0.4194,
+      "partial_correct_rate": 0.1371
+    },
+    "email_type_detection_within_extraction_project": {
+      "note": "Rule-based; reported on full dataset (n=1280) and test split (n=145).",
+      "full_dataset": {"n": 1280, "accuracy": 0.562, "weighted_f1": 0.62},
+      "test_split":   {"n": 145,  "accuracy": 0.566, "weighted_f1": 0.63},
+      "per_type_test_split": {
+        "billing_confirmation":     {"f1": 0.27, "support": 15},
+        "cancellation_confirmation":{"f1": 0.89, "support": 14},
+        "free_trial_ending":        {"f1": 0.85, "support": 15},
+        "payment_failure":          {"f1": 0.56, "support": 15},
+        "payment_method_update":    {"f1": 0.29, "support": 12},
+        "plan_upgrade_downgrade":   {"f1": 0.79, "support": 19},
+        "promotional_discount":     {"f1": 0.60, "support": 11},
+        "refund_confirmation":      {"f1": 0.89, "support": 20},
+        "renewal_reminder":         {"f1": 0.56, "support": 12},
+        "subscription_confirmation":{"f1": 0.40, "support": 12}
+      }
+    }
+  },
+  "honest_limitations": [
+    "Fields with <10 test examples (NEW_PLAN, OLD_PLAN, FAILURE_REASON) have high-variance F1 — not statistically reliable.",
+    "FAILURE_REASON F1=0.36 — well below the macro average; the model has not learned this label.",
+    "SERVICE_NAME detection is limited by a first-35%-of-body heuristic that fails for forwarded receipts.",
+    "ACCOUNT_IDENTIFIER was excluded from the schema due to noisy auto-labelling.",
+    "Email-type detection inside this project (rule-based, acc≈0.56) is different from and weaker than the rule-based detector used in the classification project (acc=0.735). They operate on different test splits and use different rules.",
+    "End-to-end accuracy of 0.4194 is dominated by the rule-based type-detection step, not by the NER model."
+  ],
+  "raw_output_excerpt": "[1] NER Extraction  (spaCy fine-tuned, test set)\n  OVERALL                  0.878     0.889     0.884\n[3] Combined Pipeline  (test set, n=124)\n  Email type accuracy      : 0.556\n  NER overall F1           : 0.884\n  End-to-end accuracy      : 0.419"
+}

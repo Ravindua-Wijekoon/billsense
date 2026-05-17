@@ -1,0 +1,24 @@
+Tokenising and aligning labels …
+
+============================================================
+Sequence length statistics
+============================================================
+Mean    : 108.2
+Median  : 90.5
+95th pct: 241
+Max     : 256
+Truncated (≥256 tokens): 39 / 1280 (3.0%)
+  Note: entities truncated from long emails are lost from supervision.
+
+Token-level BIO label counts after tokenisation:
+  O           : 125,073
+  B-PERSON    :     967
+  I-PERSON    :   1,593
+  B-EMAIL     :     203
+  I-EMAIL     :   1,973
+  B-PHONE     :     204
+  I-PHONE     :   1,419
+  B-CARD      :     719
+  I-CARD      :   3,308
+  B-ADDRESS   :      64
+  I-ADDRESS   :     459

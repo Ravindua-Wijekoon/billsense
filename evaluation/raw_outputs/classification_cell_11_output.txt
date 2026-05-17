@@ -1,0 +1,20 @@
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+
+<IPython.core.display.HTML object>
+<IPython.core.display.HTML object>
+=== Test Set Metrics ===
+  eval_loss: 0.2117
+  eval_accuracy: 0.9953
+  eval_precision: 1.0000
+  eval_recall: 0.9915
+  eval_f1: 0.9957
+
+/opt/homebrew/lib/python3.11/site-packages/torch/utils/data/dataloader.py:775: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+
+<IPython.core.display.HTML object>
+
+y_true shape:  (213,)
+y_pred shape:  (213,)
+y_prob shape:  (213,)

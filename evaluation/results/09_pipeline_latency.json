@@ -1,0 +1,15 @@
+{
+  "_auto_generated": "Placeholder for pending evaluation. Do not edit by hand.",
+  "evaluation_name": "End-to-end Pipeline Latency (extraction API + on-device sanitization)",
+  "status": "PENDING",
+  "source_files": [],
+  "date_measured": null,
+  "methodology": "Planned: 50 stratified emails (10 per primary email type). Measure median/mean/p95/p99 latency for (a) extraction API call, (b) on-device sanitization step, (c) end-to-end. Separate Flutter-side instrumentation captures the on-device leg via sync_service.dart.",
+  "metrics": null,
+  "honest_limitations": [
+    "Not yet measured. Requires running evaluation/scripts/measure_latency.py and integrating the Flutter snippet from evaluation/scripts/INSTRUCTIONS.md.",
+    "Network conditions will affect API latency — pin to a specific network/time-of-day for reproducibility.",
+    "Classification model CPU latency (35.87 ms mean, 42.18 ms p95) is already measured (see 01_classification.json) and should be reused, not re-measured."
+  ],
+  "raw_output_excerpt": "NOT FOUND IN AVAILABLE FILES — to be produced by evaluation/scripts/measure_latency.py"
+}

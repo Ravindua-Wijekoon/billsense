@@ -1,0 +1,19 @@
+{
+  "_auto_generated": "Placeholder for pending evaluation. Do not edit by hand.",
+  "evaluation_name": "User Study — Usability & Perceived Privacy",
+  "status": "PENDING",
+  "source_files": [],
+  "date_measured": null,
+  "methodology": "Planned: Google Forms survey, 10 questions (5 usability 1–5 Likert, 5 perceived privacy 1–5 Likert). Recruitment plan and analysis methodology in evaluation/scripts/user_study_setup.md.",
+  "metrics": {
+    "responses": [],
+    "n_collected": 0,
+    "summary_per_item": null
+  },
+  "honest_limitations": [
+    "No human subjects data collected yet.",
+    "Convenience sampling will likely bias toward tech-literate participants — must be disclosed in the paper.",
+    "Self-reported privacy perception is not equivalent to objective privacy guarantees."
+  ],
+  "raw_output_excerpt": "NOT FOUND IN AVAILABLE FILES — survey to be administered per evaluation/scripts/user_study_setup.md"
+}

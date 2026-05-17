@@ -1,0 +1,35 @@
+{
+  "_auto_generated": "Auto-collected from int8_vs_fp32_comparison.json. Do not edit by hand.",
+  "evaluation_name": "PII Sanitization NER — INT8 ONNX quantization vs FP32 baseline",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/int8_vs_fp32_comparison.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/notebooks/01_finetune_ner_sanitization.ipynb"
+  ],
+  "date_measured": "from notebook (saved cells); date not embedded",
+  "methodology": "Dynamic INT8 quantization of FP32 ONNX model (ARM64 target). Evaluated on 128 test examples with seqeval.",
+  "metrics": {
+    "overall_fp32_f1": 0.97,
+    "overall_int8_f1": 0.9722,
+    "overall_delta_f1": 0.0022,
+    "per_entity": {
+      "PERSON":  {"fp32_f1": 0.9596, "int8_f1": 0.9596, "delta": -0.0},
+      "EMAIL":   {"fp32_f1": 0.9302, "int8_f1": 0.9302, "delta": 0.0},
+      "PHONE":   {"fp32_f1": 0.9714, "int8_f1": 1.0,    "delta": 0.0286},
+      "CARD":    {"fp32_f1": 0.9929, "int8_f1": 0.9929, "delta": 0.0},
+      "ADDRESS": {"fp32_f1": 1.0,    "int8_f1": 1.0,    "delta": 0.0}
+    },
+    "model_sizes": {
+      "fp32_onnx_mb": 249.7,
+      "int8_onnx_mb": 63.4,
+      "size_reduction_pct": 74.6,
+      "ratio": "0.254×"
+    }
+  },
+  "honest_limitations": [
+    "INT8 F1 (0.9722) is marginally HIGHER than FP32 (0.97) by 0.0022 — within noise of a 128-example test set, not a meaningful improvement. The accurate framing is 'no degradation'.",
+    "PHONE F1 jumping from 0.9714 to 1.0 on quantization is consistent with random rounding flipping a single borderline token (support=17, one TP flip = +0.029 F1).",
+    "Latency was not measured here — only static F1 and size. Latency measurements need scripts in evaluation/scripts/."
+  ],
+  "raw_output_excerpt": "Entity       |  FP32 F1 |  INT8 F1 |     Δ F1\nPERSON       |   0.9596 |   0.9596 |  -0.0000\nEMAIL        |   0.9302 |   0.9302 |  +0.0000\nPHONE        |   0.9714 |   1.0000 |  +0.0286\nCARD         |   0.9929 |   0.9929 |  +0.0000\nADDRESS      |   1.0000 |   1.0000 |  +0.0000\nOVERALL      |   0.9700 |   0.9722 |  +0.0022\n\nFP32 ONNX size  : 249.7 MB\nINT8 ONNX size  : 63.4 MB\nSize reduction  : 74.6%"
+}

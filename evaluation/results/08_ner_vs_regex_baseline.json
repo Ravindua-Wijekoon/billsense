@@ -1,0 +1,26 @@
+{
+  "_auto_generated": "Auto-collected from regex_vs_ner_comparison.json. Do not edit by hand.",
+  "evaluation_name": "NER vs Regex Baseline — PII detection F1 per entity",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/regex_vs_ner_comparison.json"
+  ],
+  "date_measured": "from notebook (saved cells); date not embedded",
+  "methodology": "Same held-out sanitization test set. Regex baseline = hand-crafted patterns for each entity type. NER = fine-tuned DistilBERT. Per-entity F1 compared.",
+  "metrics": {
+    "per_entity": {
+      "PERSON":  {"regex_f1": 0.0, "ner_f1": 0.9596, "delta": 0.9596,  "note": "Regex cannot detect names; NER unlocks this category."},
+      "EMAIL":   {"regex_f1": 1.0, "ner_f1": 0.9302, "delta": -0.0698, "note": "Regex perfect; NER underperforms (-7%)."},
+      "PHONE":   {"regex_f1": 1.0, "ner_f1": 0.9714, "delta": -0.0286, "note": "Regex perfect; NER -3%."},
+      "CARD":    {"regex_f1": 1.0, "ner_f1": 0.9929, "delta": -0.0071, "note": "Regex perfect; NER -1%."},
+      "ADDRESS": {"regex_f1": 1.0, "ner_f1": 1.0,    "delta": 0.0,     "note": "Both perfect on the small (n=8) address set."}
+    }
+  },
+  "paper_finding": "Regex perfectly handles formatted PII (EMAIL, PHONE, CARD, ADDRESS) but completely fails on PERSON names (F1=0). NER recovers the PERSON case (F1=0.96) at a marginal cost (<7% F1) on the other entities, motivating a hybrid regex-first + NER-fallback pipeline.",
+  "honest_limitations": [
+    "Regex F1=1.0 on EMAIL/PHONE/CARD/ADDRESS reflects that the synthetic test data uses canonical formats that match the regex patterns. Real-world PII (e.g., obfuscated emails 'name at gmail dot com') would degrade regex performance — not tested here.",
+    "Regex F1=0.0 on PERSON is by design (no general-purpose name regex exists). The comparison's main value is showing NER complements rather than replaces regex.",
+    "ADDRESS regex test support is 8 entities; F1=1.0 is not statistically robust."
+  ],
+  "raw_output_excerpt": "Entity       | Regex F1 |   NER F1 |  Improvement\nPERSON       |   0.0000 |   0.9596 | N/A (regex=0)\nEMAIL        |   1.0000 |   0.9302 |          -7%\nPHONE        |   1.0000 |   0.9714 |          -3%\nCARD         |   1.0000 |   0.9929 |          -1%\nADDRESS      |   1.0000 |   1.0000 |          +0%"
+}

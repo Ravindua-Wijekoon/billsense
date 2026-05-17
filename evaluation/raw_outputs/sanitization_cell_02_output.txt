@@ -1,0 +1,35 @@
+Loaded 1280 rows × 8 columns
+Columns: ['email_id', 'email_type', 'from_name', 'from_email', 'to_name', 'to_email', 'subject', 'body']
+Email types: {'billing_confirmation': 154, 'plan_upgrade_downgrade': 135, 'payment_failure': 135, 'refund_confirmation': 131, 'renewal_reminder': 126, 'subscription_confirmation': 124, 'free_trial_ending': 124, 'payment_method_update': 119, 'promotional_discount': 118, 'cancellation_confirmation': 114}
+
+============================================================
+Auto-labelling statistics
+============================================================
+Total emails            : 1280
+Emails with ≥1 entity   : 1160 (90.6%)
+
+  ADDRESS   :    66  (  5.2% of emails)
+  CARD      :   723  ( 56.5% of emails)
+  EMAIL     :   208  ( 16.2% of emails)
+  PERSON    :   970  ( 75.8% of emails)
+  PHONE     :   208  ( 16.2% of emails)
+
+============================================================
+Sanity check — service names excluded from PERSON labels
+============================================================
+PASS — no service names were labelled as PERSON.
+
+============================================================
+Sample labelled examples (3 rows)
+============================================================
+
+email_id=1  to_name="Dilshan Gamage"  from_name="Slack"
+  [PERSON    ] char    3–  10  "Dilshan"
+  [CARD      ] char  474– 499  "Mastercard ending in 7743"
+
+email_id=2  to_name="Mohamed Farhan"  from_name="Cloudflare"
+  [CARD      ] char  192– 217  "Mastercard ending in 5506"
+
+email_id=3  to_name="James Mitchell"  from_name="ExpressVPN"
+  [PERSON    ] char    5–  10  "James"
+  [CARD      ] char   86– 111  "Mastercard ending in 1094"

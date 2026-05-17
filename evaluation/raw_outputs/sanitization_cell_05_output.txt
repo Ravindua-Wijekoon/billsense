@@ -1,0 +1,26 @@
+============================================================
+Dataset split summary
+============================================================
+
+TRAIN (1024 examples)
+  PERSON    :  768 instances
+  EMAIL     :  154 instances
+  PHONE     :  167 instances
+  CARD      :  575 instances
+  ADDRESS   :   49 instances
+
+VAL (128 examples)
+  PERSON    :  104 instances
+  EMAIL     :   28 instances
+  PHONE     :   20 instances
+  CARD      :   74 instances
+  ADDRESS   :    7 instances
+
+TEST (128 examples)
+  PERSON    :   95 instances
+  EMAIL     :   21 instances
+  PHONE     :   17 instances
+  CARD      :   70 instances
+  ADDRESS   :    8 instances
+
+Total: train=1024, val=128, test=128

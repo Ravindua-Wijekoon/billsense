@@ -1,0 +1,10 @@
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/config.cfg
+
+Key training settings:
+  training.max_epochs       = 50
+  training.max_steps        = 0
+  training.patience         = 3000
+  training.eval_frequency   = 100
+  training.dropout          = 0.2
+  paths.train          = /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/train.spacy
+  paths.dev            = /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/val.spacy

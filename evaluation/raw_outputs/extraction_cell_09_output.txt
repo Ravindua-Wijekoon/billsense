@@ -1,0 +1,4 @@
+✓  expected=payment_failure                 got=payment_failure
+✓  expected=renewal_reminder                got=renewal_reminder
+✓  expected=refund_confirmation             got=refund_confirmation
+✓  expected=unknown                         got=unknown

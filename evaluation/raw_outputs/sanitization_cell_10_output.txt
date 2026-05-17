@@ -1,0 +1,21 @@
+Configuring dynamic INT8 quantization for ARM64 ...
+Loading FP32 ONNX model from /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/onnx ...
+Running dynamic INT8 quantization (1–2 minutes) ...
+Saving tokenizer to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/onnx_int8 ...
+
+============================================================
+Quantization complete
+============================================================
+FP32 ONNX size  : 249.7 MB
+INT8 ONNX size  : 63.4 MB
+Size reduction  : 74.6%
+Saved to        : /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/onnx_int8
+
+Files in onnx_int8/:
+  config.json                              0.00 MB
+  model_quantized.onnx                     62.57 MB
+  ort_config.json                          0.00 MB
+  special_tokens_map.json                  0.00 MB
+  tokenizer.json                           0.64 MB
+  tokenizer_config.json                    0.00 MB
+  vocab.txt                                0.20 MB

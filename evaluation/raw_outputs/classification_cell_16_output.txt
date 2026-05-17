@@ -1,0 +1,9 @@
+<Figure size 1300x500 with 2 Axes>
+Saved output/training_history.png
+
+=== Loss Gap Analysis (train vs val) ===
+  Epoch 1: train=0.3636  val=0.2183  gap=-0.1453
+  Epoch 2: train=0.2080  val=0.2337  gap=+0.0257 ← val > train (overfit signal)
+  Epoch 3: train=0.2024  val=0.2045  gap=+0.0021
+  Epoch 4: train=0.1996  val=0.1993  gap=-0.0003
+  Epoch 5: train=0.1991  val=0.2117  gap=+0.0125 ← val > train (overfit signal)

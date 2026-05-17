@@ -1,0 +1,15 @@
+{
+  "_auto_generated": "Placeholder for pending evaluation. Do not edit by hand.",
+  "evaluation_name": "Agentic AI (ReAct) vs Rule-Based Baseline — notification quality",
+  "status": "PENDING",
+  "source_files": [],
+  "date_measured": null,
+  "methodology": "Planned: 20–30 synthetic subscription scenarios in Firestore. Compare ReAct agent (Cloud Function endpoint) against rule-based baseline (renewal_date<3d → renewal_reminder; payment_status='failed' → payment_failed; last_access>90d → forgotten_subscription). Metrics: precision/recall/F1 of notifications, coverage, false-positive rate, qualitative reasoning quality on 5 sampled logs.",
+  "metrics": null,
+  "honest_limitations": [
+    "Not yet measured. Requires running evaluation/scripts/agentic_ai_eval.py against a populated Firestore.",
+    "ReAct agent costs per call — keep sample size <=30 to bound LLM spend.",
+    "Reasoning-quality assessment is qualitative; a 5-log sample is illustrative, not statistically representative."
+  ],
+  "raw_output_excerpt": "NOT FOUND IN AVAILABLE FILES — to be produced by evaluation/scripts/agentic_ai_eval.py"
+}

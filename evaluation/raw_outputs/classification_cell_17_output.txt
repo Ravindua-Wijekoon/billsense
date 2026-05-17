@@ -1,0 +1,5 @@
+Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  1.49it/s]
+
+Model saved to ./subscription_classifier
+Model size: 255.41 MB
+CPU inference latency (100 runs): mean=35.87ms, p95=42.18ms

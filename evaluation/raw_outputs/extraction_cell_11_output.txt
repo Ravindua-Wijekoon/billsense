@@ -1,0 +1,12 @@
+extract_all() defined. Smoke test:
+  EMAIL_TYPE         = 'payment_failure'
+  PAYMENT_STATUS     = 'failed'
+  SERVICE_NAME       = None
+  PLAN_TYPE          = None
+  OLD_PLAN           = None
+  NEW_PLAN           = None
+  AMOUNT             = None
+  CURRENCY           = None
+  RENEWAL_DATE       = None
+  FAILURE_REASON     = 'card was declined'
+  LAST_ACCESS_DATE   = None

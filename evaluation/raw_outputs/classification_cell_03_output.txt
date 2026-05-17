@@ -1,0 +1,6 @@
+=== Final Shape ===
+(2125, 5)
+
+=== Label Distribution ===
+  label=0 (Non-subscription): 961 (45.2%)
+  label=1 (Subscription): 1164 (54.8%)

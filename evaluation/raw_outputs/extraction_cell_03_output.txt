@@ -1,0 +1,16 @@
+Wrote /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/train.spacy  (926 docs)
+Wrote /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/val.spacy  (186 docs)
+Wrote /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/test.spacy  (124 docs)
+
+Docs:  train=926  val=186  test=124
+
+LABEL                   TRAIN      VAL     TEST
+AMOUNT                    358       75       51
+CURRENCY                  333       67       46
+FAILURE_REASON             44        8        5
+LAST_ACCESS_DATE           43        8        4
+NEW_PLAN                   56       12        7
+OLD_PLAN                   26        6        5
+PLAN_TYPE                 454       83       58
+RENEWAL_DATE              322       64       45
+SERVICE_NAME              778      156      104

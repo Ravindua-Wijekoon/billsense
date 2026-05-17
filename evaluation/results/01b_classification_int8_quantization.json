@@ -1,0 +1,103 @@
+{
+  "_auto_generated": "Auto-collected from evaluation/scripts/measure_classifier_int8_f1.py.",
+  "evaluation_name": "Classification Model INT8 Quantization Impact",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_export.onnx",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_quantized.onnx",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/data/Dataset_Model_01.csv"
+  ],
+  "date_measured": "2026-05-16T17:58:31.333749+00:00",
+  "methodology": "Loaded the same 213-email held-out test split as the training notebook (random_state=42, stratified, test_size=0.20 \u2192 0.50 of temp). Tokenized with DistilBertTokenizerFast(distilbert-base-uncased, max_length=256, padding=max_length, truncation). Ran inference on FP32 ONNX and INT8 dynamic-quantized ONNX via onnxruntime CPUExecutionProvider with intra_op_num_threads=1. Compared argmax predictions to ground truth. Latency measured with 5 warmup + 100 timed single-email calls.",
+  "test_split": {
+    "n": 213,
+    "subscription": 117,
+    "non_subscription": 96,
+    "random_state": 42,
+    "stratified": true
+  },
+  "models": {
+    "fp32": {
+      "size_mb_disk": 510.87,
+      "path": "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_export.onnx",
+      "accuracy": 0.99061,
+      "precision": 1.0,
+      "recall": 0.982906,
+      "f1": 0.991379,
+      "auc_roc": 0.999733,
+      "confusion_matrix_tn_fp_fn_tp": [
+        96,
+        0,
+        2,
+        115
+      ],
+      "per_class": {
+        "non_subscription": {
+          "precision": 0.9796,
+          "recall": 1.0,
+          "f1": 0.9897,
+          "support": 96
+        },
+        "subscription": {
+          "precision": 1.0,
+          "recall": 0.9829,
+          "f1": 0.9914,
+          "support": 117
+        }
+      }
+    },
+    "int8": {
+      "size_mb_disk": 64.09,
+      "path": "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_quantized.onnx",
+      "accuracy": 0.99061,
+      "precision": 1.0,
+      "recall": 0.982906,
+      "f1": 0.991379,
+      "auc_roc": 0.999644,
+      "confusion_matrix_tn_fp_fn_tp": [
+        96,
+        0,
+        2,
+        115
+      ],
+      "per_class": {
+        "non_subscription": {
+          "precision": 0.9796,
+          "recall": 1.0,
+          "f1": 0.9897,
+          "support": 96
+        },
+        "subscription": {
+          "precision": 1.0,
+          "recall": 0.9829,
+          "f1": 0.9914,
+          "support": 117
+        }
+      }
+    }
+  },
+  "comparison": {
+    "delta_accuracy_int8_minus_fp32": 0.0,
+    "delta_f1_int8_minus_fp32": 0.0,
+    "delta_auc_int8_minus_fp32": -8.9e-05,
+    "size_reduction_pct": 87.45,
+    "disagreement_count": 0,
+    "disagreement_pct": 0.0,
+    "disagreement_examples": []
+  },
+  "latency_ms": {
+    "fp32_mean": 32.81,
+    "fp32_p95": 36.42,
+    "int8_mean": 66.29,
+    "int8_p95": 68.73,
+    "speedup_mean": 0.49,
+    "config": "onnxruntime CPUExecutionProvider, intra/inter_op_num_threads=1, batch=1"
+  },
+  "honest_limitations": [
+    "Test split is small (213 emails). F1 deltas <0.005 are within noise.",
+    "Single-thread latency measurement; real on-device performance will differ.",
+    "INT8 quantization is dynamic (weights only) \u2014 activations stay FP32.",
+    "FP32 'disk size' includes the external weights companion (.onnx.data)."
+  ],
+  "raw_output_excerpt": "FP32 F1=0.991379  INT8 F1=0.991379  \u0394 F1=+0.0000\nFP32 acc=0.99061  INT8 acc=0.99061  \u0394 acc=+0.0000\nDisagreements: 0/213\nLatency: FP32 mean=32.81ms p95=36.42ms; INT8 mean=66.29ms p95=68.73ms"
+}
