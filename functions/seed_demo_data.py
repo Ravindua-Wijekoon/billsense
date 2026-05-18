@@ -4,7 +4,9 @@ Creates 8 subscriptions with event histories that exercise every agent feature.
 
 Schema matches the real app output:
   - amount: "15.99"  (no currency symbol)
-  - email_type: lowercase strings (billing_confirmation, payment_failed, etc.)
+  - email_type: lowercase strings matching production classifier output
+    (billing_confirmation, payment_failure, free_trial_ending, etc.) — see
+    Extaction_host/app.py:EMAIL_TYPE_RULES for the canonical list.
   - events include: renewal_date ("January 15, 2025"), currency, all nullable fields
 """
 
@@ -95,7 +97,7 @@ SCENARIOS = [
             "currency": "USD",
             "next_renewal_date": date_str(days_ahead(28)),
             "payment_status": "failed",
-            "email_type": "payment_failed",
+            "email_type": "payment_failure",
             "last_updated": days_ago(1),
             "email_count": 5,
             "failure_reason": "Card declined - insufficient funds",
@@ -106,7 +108,7 @@ SCENARIOS = [
         "events": [
             event("billing_confirmation", "16.99", days_ago(32), days_ahead(28)),
             event("billing_confirmation", "16.99", days_ago(62), days_ahead(28)),
-            event("payment_failed",       "16.99", days_ago(1),  days_ahead(28),
+            event("payment_failure",       "16.99", days_ago(1),  days_ahead(28),
                   failure_reason="Card declined - insufficient funds"),
         ],
     },
@@ -147,7 +149,7 @@ SCENARIOS = [
             "currency": "USD",
             "next_renewal_date": date_str(days_ahead(3)),
             "payment_status": "trial",
-            "email_type": "trial_started",
+            "email_type": "free_trial_ending",
             "last_updated": days_ago(11),
             "email_count": 2,
             "failure_reason": None,
@@ -156,7 +158,7 @@ SCENARIOS = [
             "last_access_date": None,
         },
         "events": [
-            event("trial_started", "0.00",  days_ago(11), days_ahead(3)),
+            event("free_trial_ending", "0.00",  days_ago(11), days_ahead(3)),
             event("renewal",       "19.99", days_ago(2),  days_ahead(3)),
         ],
     },
@@ -171,7 +173,7 @@ SCENARIOS = [
             "currency": "USD",
             "next_renewal_date": date_str(days_ahead(15)),
             "payment_status": "success",
-            "email_type": "plan_change",
+            "email_type": "plan_upgrade_downgrade",
             "last_updated": days_ago(5),
             "email_count": 4,
             "failure_reason": None,
@@ -182,7 +184,7 @@ SCENARIOS = [
         "events": [
             event("billing_confirmation", "8.75",  days_ago(45), days_ahead(15)),
             event("billing_confirmation", "8.75",  days_ago(15), days_ahead(15)),
-            event("plan_change",          "15.00", days_ago(5),  days_ahead(15),
+            event("plan_upgrade_downgrade",          "15.00", days_ago(5),  days_ahead(15),
                   old_plan="Pro", new_plan="Business+"),
         ],
     },
@@ -247,7 +249,7 @@ SCENARIOS = [
             "currency": "USD",
             "next_renewal_date": None,
             "payment_status": "cancelled",
-            "email_type": "cancellation",
+            "email_type": "cancellation_confirmation",
             "last_updated": days_ago(7),
             "email_count": 5,
             "failure_reason": None,
@@ -258,7 +260,7 @@ SCENARIOS = [
         "events": [
             event("billing_confirmation", "39.99", days_ago(67), days_ahead(0)),
             event("billing_confirmation", "39.99", days_ago(37), days_ahead(0)),
-            event("cancellation",         "0.00",  days_ago(7),  None,
+            event("cancellation_confirmation",         "0.00",  days_ago(7),  None,
                   last_access_date=date_str(days_ago(45))),
         ],
     },

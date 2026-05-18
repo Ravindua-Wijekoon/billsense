@@ -48,14 +48,21 @@ def _get_db():
 NOW = lambda: datetime.now(timezone.utc)
 
 # Events that are "meaningful" signal of engagement (not pure billing noise).
+# NOTE: Values here MUST match the email_type values produced by the production
+# extraction API (Extaction_host/app.py:EMAIL_TYPE_RULES) — these are the strings
+# that actually end up in subscription_events.email_type after the sync pipeline
+# writes them via firestore_service.dart:addEvent. See BUG-002 in
+# AGENT_BUGFIX_LOG.md for the prior values and the rationale for this taxonomy.
 MEANINGFUL_EVENT_TYPES = {
-    "trial_started",
-    "plan_change",
-    "cancellation",
-    "subscription_general",
+    "free_trial_ending",
+    "plan_upgrade_downgrade",
+    "cancellation_confirmation",
+    "subscription_confirmation",
+    "payment_method_update",
+    "refund_confirmation",
 }
 
-BILLING_EVENT_TYPES = {"billing_confirmation", "renewal", "payment_failed"}
+BILLING_EVENT_TYPES = {"billing_confirmation", "payment_failure"}
 
 
 def _parse_amount(amount: Any) -> float:
@@ -139,7 +146,7 @@ def get_upcoming_renewals(user_id: str, days_ahead: int = 7) -> dict:
 def get_payment_failures(user_id: str, days_back: int = 7) -> dict:
     """Find subscriptions whose payment_status is 'failed'.
 
-    Failure date is sourced from the most recent PAYMENT_FAILED event in
+    Failure date is sourced from the most recent payment_failure event in
     subscription_events, which carries the original email's processed_at
     timestamp. Falls back to the subscription document's last_updated only
     when no matching event exists (e.g. data imported without events).
@@ -156,13 +163,13 @@ def get_payment_failures(user_id: str, days_back: int = 7) -> dict:
 
             service_name = sub.get("service_name")
 
-            # Primary: find the most recent PAYMENT_FAILED event for this service.
+            # Primary: find the most recent payment_failure event for this service.
             failure_dt = None
             if service_name:
                 payment_failed_events = [
                     _to_utc(e.get("processed_at"))
                     for e in _fetch_user_events(user_id, service_name)
-                    if (e.get("email_type") or "").lower() == "payment_failed"
+                    if (e.get("email_type") or "").lower() == "payment_failure"
                 ]
                 valid = [d for d in payment_failed_events if d is not None]
                 if valid:
@@ -299,7 +306,7 @@ def get_spending_trend(user_id: str, months: int = 3) -> dict:
         # Bucket by YYYY-MM
         buckets: dict[str, float] = defaultdict(float)
         for e in events:
-            if e.get("email_type") not in ("PAYMENT_CONFIRMED", "RENEWAL"):
+            if e.get("email_type") not in ("billing_confirmation",):
                 continue
             dt = _to_utc(e.get("processed_at"))
             if dt is None:
@@ -372,7 +379,7 @@ def detect_forgotten_subscriptions(
             cutoff = NOW() - timedelta(days=days)
             wasted = 0.0
             for e in _fetch_user_events(user_id, service):
-                if e.get("email_type") not in ("PAYMENT_CONFIRMED", "RENEWAL"):
+                if e.get("email_type") not in ("billing_confirmation",):
                     continue
                 dt = _to_utc(e.get("processed_at"))
                 if dt and dt >= cutoff:
@@ -446,8 +453,8 @@ def get_trial_endings(user_id: str, days_ahead: int = 5) -> dict:
         results = []
         for sub in _fetch_user_subscriptions(user_id):
             status = (sub.get("payment_status") or "").lower()
-            email_type = (sub.get("email_type") or "").upper()
-            is_trial = status == "trial" or email_type == "TRIAL_STARTED"
+            email_type = (sub.get("email_type") or "").lower()
+            is_trial = status == "trial" or email_type == "free_trial_ending"
             if not is_trial:
                 continue
             renewal = _parse_renewal_date(sub.get("next_renewal_date"))

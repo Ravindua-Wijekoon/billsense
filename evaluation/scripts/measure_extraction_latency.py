@@ -125,7 +125,7 @@ def measure(
     log: list[dict] = []
     total = len(samples)
     for i, (_, row) in enumerate(samples.iterrows(), 1):
-        text = str(row.get("email_text", ""))
+        text = str(row.get("body_sanitized", ""))
         etype = str(row.get("email_type", "unknown"))
         try:
             elapsed, status = time_one_request(api, text, timeout)
@@ -203,10 +203,10 @@ def main() -> None:
         sys.exit(f"dataset not found: {args.dataset}")
 
     df = pd.read_csv(args.dataset)
-    if "email_text" not in df.columns or "email_type" not in df.columns:
+    if "body_sanitized" not in df.columns or "email_type" not in df.columns:
         sys.exit(
-            f"dataset must have 'email_text' and 'email_type' columns; found: {list(df.columns)}"
-        )
+        f"dataset must have 'body_sanitized' and 'email_type' columns; found: {list(df.columns)}"
+    )
 
     # Health check
     try:
@@ -217,7 +217,7 @@ def main() -> None:
     samples = stratified_sample(df, args.n_per_type, args.seed)
     print(f"[info] sampled {len(samples)} emails across {samples['email_type'].nunique()} types", file=sys.stderr)
 
-    sample_text = str(samples.iloc[0]["email_text"])
+    sample_text = str(samples.iloc[0]["body_sanitized"])
     warmup(args.api, sample_text, args.warmup, args.timeout)
 
     by_type, log = measure(args.api, samples, args.timeout)

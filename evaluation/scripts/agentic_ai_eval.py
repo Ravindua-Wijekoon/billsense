@@ -93,7 +93,7 @@ SCENARIOS = [
             "service_name": "Netflix",
             "amount": 15.99,
             "currency": "USD",
-            "renewal_date": _days_from_now(20),
+            "next_renewal_date": _days_from_now(20),
             "payment_status": "failed",
             "last_access_date": _days_from_now(-2),
         },
@@ -106,7 +106,7 @@ SCENARIOS = [
             "service_name": "Notion",
             "amount": 8.0,
             "currency": "USD",
-            "trial_end_date": _days_from_now(2),
+            "next_renewal_date": _days_from_now(2),
             "payment_status": "trial",
             "last_access_date": _days_from_now(-1),
         },
@@ -119,7 +119,7 @@ SCENARIOS = [
             "service_name": "Spotify",
             "amount": 9.99,
             "currency": "USD",
-            "renewal_date": _days_from_now(1),
+            "next_renewal_date": _days_from_now(1),
             "payment_status": "active",
             "last_access_date": _days_from_now(-3),
         },
@@ -132,7 +132,7 @@ SCENARIOS = [
             "service_name": "Disney+",
             "amount": 7.99,
             "currency": "USD",
-            "renewal_date": _days_from_now(10),
+            "next_renewal_date": _days_from_now(10),
             "payment_status": "active",
             "last_access_date": _days_from_now(-95),
         },
@@ -140,21 +140,21 @@ SCENARIOS = [
     {
         "id": "S5",
         "name": "spend_alert",
-        "expected_notification": "spend_alert",
+        "expected_notification": "spending_alert",
         # Multi-subscription user; the agent should aggregate spend
         "subscriptions": [
             {"service_name": "Netflix",    "amount": 15.99, "currency": "USD",
-             "renewal_date": _days_from_now(15), "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(15), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "Spotify",    "amount": 9.99,  "currency": "USD",
-             "renewal_date": _days_from_now(20), "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(20), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "ChatGPT+",   "amount": 20.0,  "currency": "USD",
-             "renewal_date": _days_from_now(25), "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(25), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "iCloud+",    "amount": 9.99,  "currency": "USD",
-             "renewal_date": _days_from_now(7),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(7),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "YouTube Pro","amount": 13.99, "currency": "USD",
-             "renewal_date": _days_from_now(12), "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(12), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "Adobe CC",   "amount": 54.99, "currency": "USD",
-             "renewal_date": _days_from_now(9),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(9),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
             # Total ≈ 124.95 USD > $100 threshold
         ],
     },
@@ -189,9 +189,12 @@ def rule_baseline(subs: list[dict]) -> set[str]:
     for s in subs:
         if s.get("payment_status") == "failed":
             out.add("payment_failed")
-        if s.get("trial_end_date") and _date_in_n_days(s["trial_end_date"], 3):
+        # Trial: agent reads next_renewal_date when payment_status=="trial".
+        # We mirror that here so rule_baseline stays aligned with the eval schema.
+        if s.get("payment_status") == "trial" and s.get("next_renewal_date") \
+                and _date_in_n_days(s["next_renewal_date"], 3):
             out.add("trial_ending")
-        if s.get("renewal_date") and _date_in_n_days(s["renewal_date"], 3) \
+        if s.get("next_renewal_date") and _date_in_n_days(s["next_renewal_date"], 3) \
                 and s.get("payment_status") in {"active", None}:
             out.add("renewal_reminder")
         days = _days_since(s.get("last_access_date", ""))
@@ -202,7 +205,7 @@ def rule_baseline(subs: list[dict]) -> set[str]:
         except (TypeError, ValueError):
             pass
     if total_spend > SPEND_THRESHOLD:
-        out.add("spend_alert")
+        out.add("spending_alert")
     return out
 
 
@@ -221,20 +224,120 @@ def init_firestore():
 
 
 def seed_user(db, user_id: str, subs: list[dict]) -> None:
-    user_ref = db.collection("users").document(user_id)
-    user_ref.set({"email": f"{user_id}@eval.local", "is_eval_user": True}, merge=True)
-    # Clear existing eval subs
-    for d in user_ref.collection("subscriptions").stream():
-        d.reference.delete()
-    for i, s in enumerate(subs):
-        user_ref.collection("subscriptions").document(f"sub_{i:02d}").set(s)
+    """Seed into the schema agent_tools.py expects:
+       - users/{uid} doc with user_id field
+       - top-level subscriptions collection, each doc has user_id
+       - top-level subscription_events collection, populated PER SCENARIO so
+         each agent tool finds the event shape it queries:
+           S1 (payment_failed):  payment_failed event with recent processed_at
+           S2 (trial_ending):    no extra event (get_trial_endings reads only sub doc)
+           S3 (renewal_reminder): no extra event needed
+           S4 (forgotten):       (a) old subscription_confirmation event 96d ago
+                                 (b) recent billing_confirmation event
+                                 → get_engagement_signal sees dormancy + spend
+           S5 (spending_alert):  no extra event (agent reads sub docs only)
+    """
+    # Idempotency: clear any prior eval data for this user
+    cleanup_user(db, user_id)
+
+    db.collection("users").document(user_id).set({
+        "email": f"{user_id}@eval.local",
+        "is_eval_user": True,
+        "user_id": user_id,
+    }, merge=True)
+
+    now = datetime.now(timezone.utc)
+
+    for sub in subs:
+        db.collection("subscriptions").add({**sub, "user_id": user_id})
+
+        service = sub.get("service_name")
+        status = (sub.get("payment_status") or "").lower()
+        last_access = sub.get("last_access_date")
+        try:
+            days_dormant_global = (
+                now.date() - datetime.fromisoformat(last_access).date()
+            ).days if last_access else 0
+        except (TypeError, ValueError):
+            days_dormant_global = 0
+
+        # Recent benign engagement event for non-forgotten subs. Without this,
+        # get_engagement_signal returns "unknown" and the agent's self-reflection
+        # appears to suppress notifications even when other tools have findings
+        # (observed S3 regression in run 2 of the evaluation). subscription_confirmation
+        # is in MEANINGFUL_EVENT_TYPES per the production vocab.
+        is_forgotten_case = status == "active" and days_dormant_global > 90
+        if not is_forgotten_case:
+            db.collection("subscription_events").add({
+                "user_id": user_id,
+                "service_name": service,
+                "email_type": "subscription_confirmation",
+                "amount": sub.get("amount", 0),
+                "payment_status": status,
+                "processed_at": firestore.SERVER_TIMESTAMP,
+                "last_used_at": now.isoformat(),
+            })
+
+        # S1: failed-payment event so get_payment_failures finds it.
+        # email_type uses production vocab (extraction API EMAIL_TYPE_RULES).
+        if status == "failed":
+            db.collection("subscription_events").add({
+                "user_id": user_id,
+                "service_name": service,
+                "email_type": "payment_failure",
+                "amount": sub.get("amount", 0),
+                "payment_status": "failed",
+                "processed_at": firestore.SERVER_TIMESTAMP,
+                "last_updated": now.isoformat(),
+            })
+
+        # S4: forgotten subscription needs (a) old meaningful event + (b) recent billing event
+        # Heuristic: any active sub with last_access_date > 90 days ago.
+        last_access = sub.get("last_access_date")
+        if status == "active" and last_access:
+            try:
+                days_dormant = (now.date() - datetime.fromisoformat(last_access).date()).days
+            except (TypeError, ValueError):
+                days_dormant = 0
+            if days_dormant > 90:
+                # (a) Old meaningful engagement event (subscription_confirmation
+                # is in MEANINGFUL_EVENT_TYPES in agent_tools.py per production
+                # vocab) — establishes when the user last engaged with this sub.
+                db.collection("subscription_events").add({
+                    "user_id": user_id,
+                    "service_name": service,
+                    "email_type": "subscription_confirmation",
+                    "amount": sub.get("amount", 0),
+                    "payment_status": "active",
+                    "processed_at": now - timedelta(days=days_dormant),
+                    "last_used_at": (now - timedelta(days=days_dormant)).isoformat(),
+                })
+                # (b) Realistic monthly billing — Disney+ would be auto-charged
+                # roughly every 30 days during the dormant window. Seeding 3
+                # billing_confirmation events (at -70d, -40d, -10d) so that
+                # detect_forgotten_subscriptions' wasted-spend calc clears the
+                # default min_wasted=$10 threshold (3 × $7.99 = $23.97).
+                for days_ago in (70, 40, 10):
+                    db.collection("subscription_events").add({
+                        "user_id": user_id,
+                        "service_name": service,
+                        "email_type": "billing_confirmation",
+                        "amount": sub.get("amount", 0),
+                        "payment_status": "active",
+                        "processed_at": now - timedelta(days=days_ago),
+                        "last_used_at": (now - timedelta(days=days_dormant)).isoformat(),
+                    })
 
 
 def cleanup_user(db, user_id: str) -> None:
-    user_ref = db.collection("users").document(user_id)
-    for d in user_ref.collection("subscriptions").stream():
-        d.reference.delete()
-    user_ref.delete()
+    # IMPORTANT: also clear `notifications`. The orchestrator's system prompt
+    # tells the agent to suppress alerts that already exist in notification
+    # history within the last 7 days — so leftover notifications from prior
+    # eval runs poison every subsequent run for the same user_id.
+    for col in ("subscriptions", "subscription_events", "notifications"):
+        for doc in db.collection(col).where("user_id", "==", user_id).stream():
+            doc.reference.delete()
+    db.collection("users").document(user_id).delete()
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -352,7 +455,9 @@ def main() -> None:
     agent_metrics = score(agent_preds, expecteds) if not args.dry_run else None
     rule_metrics = score(rule_preds, expecteds)
 
-    # Qualitative reasoning samples
+    # Qualitative reasoning samples — capture actions+observations so we can
+    # see which tools the agent called and what they returned. Without these
+    # we are debugging blind.
     reasoning_samples = []
     for t in traces[:5]:
         reasoning_samples.append({
@@ -360,8 +465,11 @@ def main() -> None:
             "user_id":  t.get("user_id"),
             "iteration_count": t.get("iteration_count"),
             "duration_ms": t.get("duration_ms"),
-            "thoughts": (t.get("thoughts") or [])[:3],
+            "thoughts": t.get("thoughts") or [],
+            "actions": t.get("actions") or [],
+            "observations": t.get("observations") or [],
             "final_notifications": t.get("final_notifications"),
+            "error": t.get("error"),
         })
 
     payload = {
