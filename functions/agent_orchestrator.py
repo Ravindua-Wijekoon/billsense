@@ -41,8 +41,8 @@ load_dotenv()
 
 # Dev: gemini-2.5-flash-lite (free tier: 15 RPM, 1000 RPD) — high iteration headroom.
 # Paper evaluation: switch back to "gemini-2.5-flash" (5 RPM, 250 RPD) for reported results.
-# GEMINI_MODEL = "gemini-2.5-flash-lite"
-GEMINI_MODEL = "gemini-2.5-flash"
+# Override per-environment via GEMINI_MODEL in functions/.env (loaded above).
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 MAX_ITERATIONS = 8
 MAX_NOTIFICATIONS = 3
 

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:shimmer/shimmer.dart';
 
 import '../models/subscription.dart';
+import '../widgets/pressable.dart';
 import '../services/firestore_service.dart';
 import 'subscription_detail_screen.dart';
 import 'sync_screen.dart';
@@ -67,16 +68,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_error != null) return _errorView(_error!);
     if (subs!.isEmpty) return _emptyView();
 
-    final totalMonthly = subs
-        .where((s) => s.amountDouble != null)
-        .fold<double>(0, (sum, s) => sum + s.amountDouble!);
+    // Different currencies can't be summed without exchange rates, so total
+    // per currency and show each separately. Subs with no currency bucket
+    // under '$' (matches the display fallback used elsewhere).
+    final monthlyByCurrency = <String, double>{};
+    for (final s in subs) {
+      final amt = s.amountDouble;
+      if (amt == null) continue;
+      final cur = (s.currency == null || s.currency!.isEmpty) ? '\$' : s.currency!;
+      monthlyByCurrency[cur] = (monthlyByCurrency[cur] ?? 0) + amt;
+    }
+    final currencyTotals = monthlyByCurrency.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    // USD headlines the hero when present; otherwise the largest spend does.
+    // Remaining currencies appear as a smaller breakdown line beneath it.
+    final String? primaryCurrency = monthlyByCurrency.containsKey('USD')
+        ? 'USD'
+        : (currencyTotals.isEmpty ? null : currencyTotals.first.key);
+    final otherCurrencies =
+        currencyTotals.where((e) => e.key != primaryCurrency).toList();
     final upcomingCount = subs.where((s) => s.isUpcomingRenewal).length;
     final failedCount = subs.where((s) => s.isPaymentFailed).length;
-    final currency = subs
-        .where((s) => s.currency != null)
-        .map((s) => s.currency!)
-        .toSet()
-        .join('/');
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
@@ -181,7 +193,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       ],
                                     ),
                                     const Spacer(),
-                                    GestureDetector(
+                                    Pressable(
                                       onTap: _syncing ? null : _startSync,
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -227,25 +239,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      totalMonthly > 0
-                                          ? NumberFormat.currency(
-                                                  symbol: currency.isNotEmpty ? '$currency ' : '\$',
-                                                  decimalDigits: 2)
-                                              .format(totalMonthly)
-                                          : '—',
-                                      style: GoogleFonts.spaceGrotesk(
-                                        fontSize: 42,
-                                        fontWeight: FontWeight.w800,
-                                        color: Colors.white,
-                                        height: 1,
-                                        letterSpacing: -1,
-                                      ),
+                                if (primaryCurrency == null)
+                                  Text(
+                                    '—',
+                                    style: GoogleFonts.spaceGrotesk(
+                                      fontSize: 42,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                      height: 1,
+                                      letterSpacing: -1,
                                     ),
-                                    if (totalMonthly > 0)
+                                  )
+                                else ...[
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        NumberFormat.currency(
+                                          symbol: primaryCurrency == 'USD' ||
+                                                  primaryCurrency == '\$'
+                                              ? '\$'
+                                              : '$primaryCurrency ',
+                                          decimalDigits: 2,
+                                        ).format(monthlyByCurrency[primaryCurrency]),
+                                        style: GoogleFonts.spaceGrotesk(
+                                          fontSize: 42,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                          height: 1,
+                                          letterSpacing: -1,
+                                        ),
+                                      ),
                                       Padding(
                                         padding: const EdgeInsets.only(bottom: 6, left: 6),
                                         child: Text(
@@ -256,8 +280,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           ),
                                         ),
                                       ),
-                                  ],
-                                ),
+                                    ],
+                                  ),
+                                  if (otherCurrencies.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: Text(
+                                        otherCurrencies
+                                            .map((e) =>
+                                                '+ ${NumberFormat.currency(symbol: e.key == '\$' ? '\$' : '${e.key} ', decimalDigits: 2).format(e.value)}')
+                                            .join('   ·   '),
+                                        style: GoogleFonts.spaceGrotesk(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white.withValues(alpha: 0.7),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                                 const SizedBox(height: 12),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -620,7 +660,7 @@ class _SubscriptionCard extends StatelessWidget {
         ? sub.serviceName[0].toUpperCase()
         : '?';
 
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(16),

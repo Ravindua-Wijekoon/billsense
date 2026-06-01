@@ -149,7 +149,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
       return;
     }
 
-    _log('Stage 3: sending to extraction API at 127.0.0.1:8001...');
+    _log('Stage 3: sending to extraction API at localhost:8000...');
     setState(() => _extractState = _StageState.running);
     try {
       final subject = _parseSubject(text);
@@ -273,7 +273,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
             theme,
             index: 3,
             title: 'Extraction',
-            subtitle: 'FastAPI spaCy server (localhost:8001)',
+            subtitle: 'FastAPI BERT server (localhost:8000)',
             icon: Icons.data_object_rounded,
             state: _extractState,
             content: _extractContent(theme),
@@ -610,10 +610,14 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
     final rows = <_KV>[
       _KV('Service name', e.serviceName),
       _KV('Plan type', e.planType),
+      _KV('Old plan', e.oldPlan),
+      _KV('New plan', e.newPlan),
       _KV('Amount', e.amount != null ? '${e.amount} ${e.currency ?? ""}' : null),
       _KV('Next renewal', e.renewalDate),
       _KV('Email type', e.emailType),
       _KV('Payment status', e.paymentStatus),
+      _KV('Failure reason', e.failureReason),
+      _KV('Last access', e.lastAccessDate),
     ].where((r) => r.value != null).toList();
 
     if (rows.isEmpty) {

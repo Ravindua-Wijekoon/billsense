@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app_keys.dart';
 import '../models/app_notification.dart';
+import '../widgets/pressable.dart';
 
 /// Surfaces agent notifications created in the last 60s as floating cards.
 /// Navigates via [onSwitchTab] / [onPushSubscriptionDetail] from app_keys.dart.
@@ -251,7 +252,7 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -279,7 +280,7 @@ class _DismissButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Container(
         width: 28,

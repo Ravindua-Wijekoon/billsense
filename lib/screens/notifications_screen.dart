@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../app_keys.dart';
 import '../models/app_notification.dart';
+import '../widgets/pressable.dart';
 
 class _NotificationMeta {
   final IconData icon;
@@ -254,14 +255,31 @@ class _MarkAllReadButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: () => _markAll(context),
-      child: Text(
-        'Mark all read',
-        style: GoogleFonts.spaceGrotesk(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: const Color(0xFF1D4ED8),
+    // Mirror the dashboard header's "Sync" pill so header actions stay
+    // consistent and legible on the dark gradient.
+    return Pressable(
+      onTap: () => _markAll(context),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.done_all_rounded, color: Colors.white, size: 14),
+            const SizedBox(width: 5),
+            Text(
+              'Mark all read',
+              style: GoogleFonts.spaceGrotesk(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -350,7 +368,7 @@ class _NotificationCard extends StatelessWidget {
     final pColor = _priorityColor(notification.priority);
     final isUnread = !notification.isRead;
 
-    return GestureDetector(
+    return Pressable(
       onTap: () => _showDetail(context),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),

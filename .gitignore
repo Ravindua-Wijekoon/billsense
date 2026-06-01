@@ -125,6 +125,7 @@ assets/models/ner_sanitizer/
 # Secrets and local overrides
 .env
 .env.*
+!.env.example
 *.secret
 **/secrets.*
 **/local.properties

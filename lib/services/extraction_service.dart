@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
 class ApiUnavailableException implements Exception {
@@ -39,14 +40,26 @@ class ExtractionResult {
 }
 
 class ExtractionService {
-  static const _baseUrl = 'http://127.0.0.1:8001';
   static const _timeout = Duration(seconds: 15);
+
+  // Local fine-tuned BERT extraction service (replaces the old spaCy host).
+  // Configured via EXTRACTION_API_URL in .env; falls back to localhost if the
+  // env isn't loaded (e.g. before dotenv.load runs) or the key is missing.
+  static const _defaultBaseUrl = 'http://localhost:8000';
+
+  String get _baseUrl {
+    final url = dotenv.isInitialized ? dotenv.env['EXTRACTION_API_URL'] : null;
+    return (url != null && url.isNotEmpty) ? url : _defaultBaseUrl;
+  }
 
   Future<ExtractionResult> extract({
     required String sanitizedText,
     required String originalSubject,
   }) async {
-    final Map<String, String?> fields;
+    // Response values are mixed-type (e.g. AMOUNT_normalized is a float,
+    // dates are ISO strings, any field may be null), so keep them as dynamic
+    // and coerce per-field below — do NOT blanket-cast to String.
+    final Map<String, dynamic> fields;
     try {
       final response = await http
           .post(
@@ -61,8 +74,7 @@ class ExtractionService {
             'Extraction API returned ${response.statusCode}');
       }
 
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      fields = body.map((k, v) => MapEntry(k, v as String?));
+      fields = jsonDecode(response.body) as Map<String, dynamic>;
     } on ApiUnavailableException {
       rethrow;
     } catch (e) {
@@ -70,16 +82,16 @@ class ExtractionService {
     }
 
     // Server returns EMAIL_TYPE/PAYMENT_STATUS from rule layers; fall back to local inference only if missing.
-    final emailType = _clean(fields['EMAIL_TYPE']) ??
+    final emailType = _str(fields['EMAIL_TYPE']) ??
         _inferEmailType(
           originalSubject,
           sanitizedText,
-          fields['FAILURE_REASON'],
-          fields['NEW_PLAN'],
-          fields['OLD_PLAN'],
+          _str(fields['FAILURE_REASON']),
+          _str(fields['NEW_PLAN']),
+          _str(fields['OLD_PLAN']),
         );
 
-    final paymentStatus = _clean(fields['PAYMENT_STATUS']) ??
+    final paymentStatus = _str(fields['PAYMENT_STATUS']) ??
         _inferPaymentStatus(
           emailType,
           sanitizedText,
@@ -87,17 +99,21 @@ class ExtractionService {
         );
 
     return ExtractionResult(
-      serviceName: _clean(fields['SERVICE_NAME']),
-      planType: _clean(fields['PLAN_TYPE']),
-      oldPlan: _clean(fields['OLD_PLAN']),
-      newPlan: _clean(fields['NEW_PLAN']),
-      amount: _clean(fields['AMOUNT']),
-      currency: _clean(fields['CURRENCY']),
-      renewalDate: _clean(fields['RENEWAL_DATE']),
+      serviceName: _str(fields['SERVICE_NAME']),
+      planType: _str(fields['PLAN_TYPE']),
+      oldPlan: _str(fields['OLD_PLAN']),
+      newPlan: _str(fields['NEW_PLAN']),
+      // Prefer the normalized money/date fields — the raw AMOUNT/CURRENCY/
+      // RENEWAL_DATE keys are free-text and often null or fragmented.
+      amount: _amount(fields['AMOUNT_normalized']) ?? _str(fields['AMOUNT']),
+      currency: _str(fields['CURRENCY_normalized']) ?? _str(fields['CURRENCY']),
+      renewalDate: _str(fields['RENEWAL_DATE_normalized']) ??
+          _str(fields['RENEWAL_DATE']),
       emailType: emailType,
       paymentStatus: paymentStatus,
-      failureReason: _clean(fields['FAILURE_REASON']),
-      lastAccessDate: _clean(fields['LAST_ACCESS_DATE']),
+      failureReason: _str(fields['FAILURE_REASON']),
+      lastAccessDate: _str(fields['LAST_ACCESS_DATE_normalized']) ??
+          _str(fields['LAST_ACCESS_DATE']),
     );
   }
 
@@ -178,9 +194,21 @@ class ExtractionService {
     }
   }
 
-  String? _clean(String? value) {
+  /// Coerce a JSON value to a trimmed, non-empty string (or null).
+  String? _str(dynamic value) {
     if (value == null) return null;
-    final trimmed = value.trim();
+    final trimmed = value.toString().trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// Format the normalized amount (a JSON number, e.g. 590.0 or 15.49) into a
+  /// clean string for storage. Drops the trailing ".0" on whole values.
+  /// Tolerates a numeric string too. Returns null for null/non-numeric input.
+  String? _amount(dynamic value) {
+    if (value == null) return null;
+    final num? n = value is num ? value : num.tryParse(value.toString().trim());
+    if (n == null) return null;
+    if (n == n.roundToDouble()) return n.toInt().toString();
+    return n.toString();
   }
 }

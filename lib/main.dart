@@ -8,6 +8,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -34,6 +35,7 @@ import 'services/fcm_token_service.dart';
 import 'services/firestore_service.dart';
 import 'services/notification_banner_service.dart';
 import 'services/sync_service.dart';
+import 'widgets/pressable.dart';
 
 // ── Firebase note ─────────────────────────────────────────────────────────────
 // Run `flutterfire configure` in this directory to generate firebase_options.dart
@@ -43,6 +45,12 @@ import 'services/sync_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Load runtime config (e.g. EXTRACTION_API_URL). Non-fatal if missing —
+  // services fall back to their built-in defaults.
+  try {
+    await dotenv.load(fileName: '.env');
+  } catch (_) {}
 
   try {
     await Firebase.initializeApp(
@@ -941,7 +949,7 @@ class _HeaderButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
         child: Container(
           width: 38,
@@ -972,7 +980,7 @@ class _EmailCard extends StatelessWidget {
         : '?';
     final avatarColor = _avatarColor(message.fromEmail);
 
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.only(bottom: 10),
@@ -1144,7 +1152,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   child: Row(
                     children: [
-                      GestureDetector(
+                      Pressable(
                         onTap: () => Navigator.of(context).pop(),
                         child: Container(
                           width: 36,
@@ -1168,7 +1176,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                           ),
                         ),
                       ),
-                      GestureDetector(
+                      Pressable(
                         onTap: () async {
                           await Clipboard.setData(
                               ClipboardData(text: modelInput));
@@ -1346,7 +1354,7 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 const SizedBox(height: 16),
 
                 // Developer section (collapsible)
-                GestureDetector(
+                Pressable(
                   onTap: () =>
                       setState(() => _showDeveloper = !_showDeveloper),
                   child: Container(
@@ -2033,7 +2041,7 @@ class _NavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
@@ -2097,7 +2105,7 @@ class _NavItemBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
+      child: Pressable(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(

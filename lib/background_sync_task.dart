@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -18,6 +19,12 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     try {
       WidgetsFlutterBinding.ensureInitialized();
+
+      // This runs in a fresh isolate, so dotenv must be loaded here too —
+      // the main isolate's load does not carry over. Non-fatal if missing.
+      try {
+        await dotenv.load(fileName: '.env');
+      } catch (_) {}
 
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,

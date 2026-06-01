@@ -8,7 +8,7 @@ report into evaluation/results/09_pipeline_latency.json under the
 "extraction_api_python" section.
 
 Pre-conditions:
-  - The extraction API is running locally at http://127.0.0.1:8001
+  - The extraction API is running locally at http://localhost:8000
     (override with EXTRACTION_API_URL env var).
   - A labelled dataset CSV exists at the path given by --dataset
     (defaults to the canonical extraction_dataset_labeled.csv).
@@ -57,7 +57,7 @@ RESULTS_PATH = Path(
 DEFAULT_DATASET = Path(
     "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/extraction_dataset_labeled.csv"
 )
-DEFAULT_API = os.environ.get("EXTRACTION_API_URL", "http://127.0.0.1:8001")
+DEFAULT_API = os.environ.get("EXTRACTION_API_URL", "http://localhost:8000")
 EXPECTED_TYPES = [
     "billing_confirmation",
     "cancellation_confirmation",
