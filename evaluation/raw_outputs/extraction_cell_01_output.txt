@@ -1,0 +1,23 @@
+Shape: (1280, 14)
+
+Email type distribution:
+email_type
+billing_confirmation         154
+plan_upgrade_downgrade       135
+payment_failure              135
+refund_confirmation          131
+renewal_reminder             126
+subscription_confirmation    124
+free_trial_ending            124
+payment_method_update        119
+promotional_discount         118
+cancellation_confirmation    114
+
+Sample row [0]:
+  email_type   = plan_upgrade_downgrade
+  body_snippet = 'Hi [NAME],  Your Slack workspace has been upgraded.  Workspace: colombo-startup Previous plan: Slack Pro ($8.75/user/month) New plan: Slack Business+ ($12.50/us'
+  SERVICE_NAME   = 'Slack'
+  PLAN_TYPE      = ''
+  AMOUNT         = 8.75
+  CURRENCY       = 'USD'
+  RENEWAL_DATE   = ''

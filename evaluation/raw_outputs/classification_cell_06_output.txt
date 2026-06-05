@@ -1,0 +1,17 @@
+Map: 100%|██████████| 1700/1700 [00:00<00:00, 8631.72 examples/s]
+Map: 100%|██████████| 212/212 [00:00<00:00, 8531.88 examples/s]
+Map: 100%|██████████| 213/213 [00:00<00:00, 6266.74 examples/s]
+Train dataset: Dataset({
+    features: ['labels', 'input_ids', 'attention_mask'],
+    num_rows: 1700
+})
+Val dataset:   Dataset({
+    features: ['labels', 'input_ids', 'attention_mask'],
+    num_rows: 212
+})
+Test dataset:  Dataset({
+    features: ['labels', 'input_ids', 'attention_mask'],
+    num_rows: 213
+})
+
+

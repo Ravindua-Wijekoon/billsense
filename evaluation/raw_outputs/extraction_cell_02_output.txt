@@ -1,0 +1,12 @@
+Total docs kept: 1236  (skipped no-ent: 44)
+
+Span count per label:
+  SERVICE_NAME         1038
+  PLAN_TYPE             595
+  OLD_PLAN               37
+  NEW_PLAN               75
+  AMOUNT                484
+  CURRENCY              446
+  RENEWAL_DATE          431
+  FAILURE_REASON         57
+  LAST_ACCESS_DATE       55

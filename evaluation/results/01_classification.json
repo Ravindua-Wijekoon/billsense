@@ -1,0 +1,164 @@
+{
+  "_auto_generated": "Auto-collected from existing training outputs + INT8 measurement script. Do not edit by hand.",
+  "evaluation_name": "Email Classification (Subscription vs Non-Subscription)",
+  "status": "DONE",
+  "headline_f1_deployed": 0.9914,
+  "methodology_note": "Three F1 numbers exist in this evaluation and they describe three DIFFERENT artefacts. Citing the wrong one in the paper would be misleading. (1) training_checkpoint_pytorch_mps.f1 = 0.9957 — the PyTorch checkpoint as evaluated by the training notebook on Apple Silicon MPS. (2) deployed_model_onnx_int8.fp32_baseline.f1 = 0.9914 — the FP32 ONNX export of that same checkpoint, run via onnxruntime on CPU. The 0.0043 gap (one additional false negative) is caused by ONNX export numerical precision (atol=1e-4 logit parity check passes, but a single borderline argmax flips). (3) deployed_model_onnx_int8.int8_quantized.f1 = 0.9914 — the dynamic INT8 quantized ONNX (the actual file shipped in the Flutter app at assets/models/subscription_classifier.onnx, byte-identical to model_quantized.onnx). It produces IDENTICAL predictions to the FP32 ONNX on all 213 test emails (0 disagreements), so quantization itself contributes zero accuracy loss. The deployed-model F1 = 0.9914 is the honest number to lead with in the paper; the training-checkpoint F1 = 0.9957 should be reported separately with a note about ONNX export divergence.",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/billsense_classification.ipynb",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/results/checkpoint-535/trainer_state.json",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/results/checkpoint-107/trainer_state.json",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_export.onnx",
+    "/Users/ravinduwijekoon/Documents/FYR/classification_model/billsense_classification/subscription_classifier_tflite/model_quantized.onnx",
+    "/Users/ravinduwijekoon/Documents/Projects/billsense/evaluation/results/01b_classification_int8_quantization.json"
+  ],
+  "date_measured": "Training: from notebook (saved cells); INT8 measurement: 2026-05-17.",
+  "model": {
+    "architecture": "DistilBERT-base-uncased (fine-tuned head, 2-class)",
+    "parameters": 66955010,
+    "max_input_length_tokens": 256,
+    "training_epochs": 5,
+    "training_checkpoint_pytorch_size_mb": 255.41,
+    "deployed_int8_onnx_size_mib": 64.09,
+    "deployed_int8_onnx_size_mb_si": 67.21
+  },
+  "dataset": {
+    "total_emails": 2125,
+    "subscription_label_1": 1164,
+    "non_subscription_label_0": 961,
+    "test_set_size": 213
+  },
+  "methodology": "DistilBERT binary classifier; held-out test set of 213 emails (random_state=42, stratified). Three artefacts evaluated: (a) the PyTorch checkpoint via the training notebook on MPS, (b) the FP32 ONNX export via onnxruntime CPU, (c) the dynamic INT8 quantized ONNX (the deployed artefact) via onnxruntime CPU. Bootstrap 95% CIs from the original notebook are preserved on (a) only.",
+  "metrics": {
+    "training_checkpoint_pytorch_mps": {
+      "_note": "PyTorch checkpoint evaluated on Apple Silicon MPS during the training notebook (cells 11–13). This is NOT the artefact deployed in the Flutter app; the deployed artefact is the INT8 ONNX quantization of this checkpoint (see deployed_model_onnx_int8). The PyTorch F1 of 0.9957 differs from the deployed F1 of 0.9914 by 0.0043 (one additional false negative) due to ONNX export numerical precision — not due to quantization.",
+      "accuracy": 0.9953,
+      "precision": 1.0,
+      "recall": 0.9915,
+      "f1": 0.9957,
+      "auc_roc": 0.9963,
+      "ci_95": {
+        "accuracy": [0.9812, 1.0],
+        "precision": [1.0, 1.0],
+        "recall": [0.9695, 1.0],
+        "f1": [0.9845, 1.0],
+        "auc_roc": [0.9864, 1.0]
+      },
+      "per_class": {
+        "non_subscription": {"precision": 0.9897, "recall": 1.0, "f1": 0.9948, "support": 96},
+        "subscription":      {"precision": 1.0,    "recall": 0.9915, "f1": 0.9957, "support": 117}
+      }
+    },
+    "deployed_model_onnx_int8": {
+      "_note": "FP32 and INT8 ONNX evaluated on identical 213-email test split via onnxruntime CPUExecutionProvider (intra/inter_op_num_threads=1). Source: 01b_classification_int8_quantization.json. INT8 is the artefact shipped in the Flutter app at assets/models/subscription_classifier.onnx (SHA-256-identical to model_quantized.onnx).",
+      "format": "ONNX (INT8 dynamic-quantized via onnxruntime.quantization.quantize_dynamic) — NOT TFLite. File magic begins with 'onnx.quantize'.",
+      "deployed_artefact_path": "assets/models/subscription_classifier.onnx",
+      "fp32_baseline": {
+        "size_mb_disk_with_external_weights": 510.87,
+        "accuracy": 0.990610,
+        "precision": 1.0,
+        "recall": 0.982906,
+        "f1": 0.991379,
+        "auc_roc": 0.999733,
+        "confusion_matrix_tn_fp_fn_tp": [96, 0, 2, 115],
+        "per_class": {
+          "non_subscription": {"precision": 0.9796, "recall": 1.0, "f1": 0.9897, "support": 96},
+          "subscription":     {"precision": 1.0,    "recall": 0.9829, "f1": 0.9914, "support": 117}
+        }
+      },
+      "int8_quantized": {
+        "size_mib_disk": 64.09,
+        "size_mb_si": 67.21,
+        "accuracy": 0.990610,
+        "precision": 1.0,
+        "recall": 0.982906,
+        "f1": 0.991379,
+        "auc_roc": 0.999640,
+        "confusion_matrix_tn_fp_fn_tp": [96, 0, 2, 115],
+        "per_class": {
+          "non_subscription": {"precision": 0.9796, "recall": 1.0, "f1": 0.9897, "support": 96},
+          "subscription":     {"precision": 1.0,    "recall": 0.9829, "f1": 0.9914, "support": 117}
+        }
+      },
+      "comparison": {
+        "delta_accuracy_int8_minus_fp32": 0.0,
+        "delta_f1_int8_minus_fp32": 0.0,
+        "delta_auc_int8_minus_fp32": -0.0001,
+        "size_reduction_pct": 87.45,
+        "size_reduction_ratio": "8.0×",
+        "prediction_disagreement_count": 0,
+        "prediction_disagreement_pct": 0.0,
+        "interpretation": "Quantization is lossless on this test set — INT8 and FP32 ONNX produce identical argmax on all 213 emails."
+      },
+      "latency_cpu_macos_arm64": {
+        "_note": "Single-thread onnxruntime 1.25 on macOS arm64. INT8 is SLOWER than FP32 here because onnxruntime does not ship optimized INT8 GEMM kernels for this configuration and falls back to dequantize-then-FP32. On ARM mobile CPUs with NEON INT8 (the deployment target), the relationship is expected to reverse.",
+        "fp32_mean_ms": 32.81,
+        "fp32_p95_ms": 36.42,
+        "int8_mean_ms": 66.29,
+        "int8_p95_ms": 68.73,
+        "speedup_mean": 0.49
+      }
+    },
+    "validation_during_training_trainer_state": {
+      "note": "From trainer_state.json — measured on validation split during training; precision/recall are inverted relative to the held-out test set (different split).",
+      "best_metric_f1": 0.9957081545064378,
+      "best_checkpoint": "./results/checkpoint-107",
+      "per_epoch": [
+        {"epoch": 1, "train_loss": 0.3642, "eval_accuracy": 0.9953, "eval_precision": 0.9915, "eval_recall": 1.0, "eval_f1": 0.9957},
+        {"epoch": 2, "train_loss": 0.2072, "eval_accuracy": 0.9764, "eval_precision": 0.9587, "eval_recall": 1.0, "eval_f1": 0.9789},
+        {"epoch": 3, "train_loss": 0.2025, "eval_accuracy": 0.9906, "eval_precision": 0.9831, "eval_recall": 1.0, "eval_f1": 0.9915},
+        {"epoch": 4, "train_loss": 0.2005, "eval_accuracy": 0.9953, "eval_precision": 0.9915, "eval_recall": 1.0, "eval_f1": 0.9957},
+        {"epoch": 5, "train_loss": 0.2000, "eval_accuracy": 0.9953, "eval_precision": 0.9915, "eval_recall": 1.0, "eval_f1": 0.9957}
+      ]
+    },
+    "per_epoch_from_notebook_cell_10": {
+      "note": "Notebook epoch log differs slightly from trainer_state.json (epochs 4 and 5 show F1=1.0 in notebook vs 0.9957 in trainer_state). Likely two training runs (notebook re-run after the saved checkpoints). Both runs converged to ~0.9957 on the held-out test set.",
+      "per_epoch": [
+        {"epoch": 1, "train_loss": 0.3636, "eval_accuracy": 0.9906, "eval_precision": 0.9831, "eval_recall": 1.0, "eval_f1": 0.9915},
+        {"epoch": 2, "train_loss": 0.2080, "eval_accuracy": 0.9858, "eval_precision": 0.9748, "eval_recall": 1.0, "eval_f1": 0.9872},
+        {"epoch": 3, "train_loss": 0.2024, "eval_accuracy": 0.9953, "eval_precision": 0.9915, "eval_recall": 1.0, "eval_f1": 0.9957},
+        {"epoch": 4, "train_loss": 0.1996, "eval_accuracy": 1.0, "eval_precision": 1.0, "eval_recall": 1.0, "eval_f1": 1.0},
+        {"epoch": 5, "train_loss": 0.1991, "eval_accuracy": 1.0, "eval_precision": 1.0, "eval_recall": 1.0, "eval_f1": 1.0}
+      ]
+    },
+    "loss_gap_analysis": {
+      "note": "Mild overfit at epochs 2 and 5; train-val gap remained <0.03.",
+      "epoch_1_gap": -0.1453,
+      "epoch_2_gap": 0.0257,
+      "epoch_3_gap": 0.0021,
+      "epoch_4_gap": -0.0003,
+      "epoch_5_gap": 0.0125
+    },
+    "inference_latency_cpu_pytorch": {
+      "_note": "From the training notebook (PyTorch on CPU). For deployed-model latency, see deployed_model_onnx_int8.latency_cpu_macos_arm64.",
+      "mean_ms": 35.87,
+      "p95_ms": 42.18
+    },
+    "email_type_detection_rule_based": {
+      "method": "Rule-based keyword matching on positive emails only (n=117 in test)",
+      "accuracy": 0.735,
+      "weighted_f1": 0.77,
+      "per_type": {
+        "payment_failure":          {"precision": 0.89, "recall": 0.62, "f1": 0.73, "support": 13},
+        "billing_confirmation":     {"precision": 0.93, "recall": 0.74, "f1": 0.82, "support": 19},
+        "renewal_reminder":         {"precision": 0.43, "recall": 0.83, "f1": 0.57, "support": 12},
+        "cancellation_confirmation":{"precision": 1.0,  "recall": 1.0,  "f1": 1.0,  "support": 7},
+        "free_trial_ending":        {"precision": 1.0,  "recall": 0.78, "f1": 0.88, "support": 9},
+        "plan_upgrade_downgrade":   {"precision": 1.0,  "recall": 0.67, "f1": 0.80, "support": 12},
+        "refund_confirmation":      {"precision": 1.0,  "recall": 1.0,  "f1": 1.0,  "support": 8},
+        "payment_method_update":    {"precision": 0.43, "recall": 0.43, "f1": 0.43, "support": 7},
+        "promotional_discount":     {"precision": 0.89, "recall": 0.85, "f1": 0.87, "support": 20},
+        "subscription_confirmation":{"precision": 1.0,  "recall": 0.40, "f1": 0.57, "support": 10}
+      }
+    }
+  },
+  "honest_limitations": [
+    "Held-out test set is 213 emails — small. F1 deltas <0.005 between artefacts are within sampling noise.",
+    "Three F1 numbers exist (PyTorch MPS 0.9957, FP32 ONNX CPU 0.9914, INT8 ONNX CPU 0.9914). The deployed-model number is 0.9914; this is the honest headline. Use 0.9957 only when explicitly describing the training checkpoint.",
+    "INT8 dynamic quantization is lossless on this test set (0/213 disagreements vs FP32 ONNX). This statement is bounded by test-set size — would not generalize to larger sets without re-measurement.",
+    "INT8 latency on macOS arm64 onnxruntime 1.25 is 2× slower than FP32 (no optimized INT8 GEMM kernels in this build). On ARM mobile CPUs with NEON INT8 instructions, the speedup should reverse.",
+    "Two training runs are visible in artefacts (notebook log vs trainer_state.json); they converged to comparable F1 but per-epoch numbers differ — flagged as a minor discrepancy.",
+    "Email-type detection inside the classification project uses a separate rule-based step (acc=0.735, weighted F1=0.77). It is NOT the same as the email-type detector inside the extraction project (which reports acc≈0.56 on n=124)."
+  ],
+  "raw_output_excerpt": "PyTorch MPS (notebook cell 11):    F1=0.9957  acc=0.9953  P=1.0000  R=0.9915  AUC=0.9963\nFP32 ONNX (onnxruntime CPU):       F1=0.9914  acc=0.9906  P=1.0000  R=0.9829  AUC=0.9997\nINT8 ONNX (onnxruntime CPU):       F1=0.9914  acc=0.9906  P=1.0000  R=0.9829  AUC=0.9996\nINT8 vs FP32 disagreements: 0/213 (0.00%)\nSize: 510 MB (FP32+companion) → 64 MiB / 67 MB (INT8) — 87.45% reduction\nLatency: FP32 mean=32.81 ms p95=36.42 ms; INT8 mean=66.29 ms p95=68.73 ms (0.49× speedup on macOS arm64)"
+}

@@ -1,0 +1,5 @@
+Python: 3.11.15
+spaCy    : 3.7.4
+pandas   : 3.0.2
+matplotlib: 3.10.8
+sklearn  : 1.8.0

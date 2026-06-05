@@ -1,0 +1,7 @@
+Email type accuracy on test set: 0.556  (69/124)
+NER overall F1 (from Cell 8):    0.884
+
+End-to-end accuracy (type + all NER fields): 0.419  (52/124)
+Type correct, NER partial:                   0.137  (17/124)
+
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/combined_pipeline_results.json

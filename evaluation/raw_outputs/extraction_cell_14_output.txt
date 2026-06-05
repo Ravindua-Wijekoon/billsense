@@ -1,0 +1,59 @@
+==============================================================
+  BillSense Extraction Pipeline — Results Summary
+==============================================================
+
+[1] NER Extraction  (spaCy fine-tuned, test set)
+
+  Field                Precision    Recall        F1
+  -------------------------------------------------
+  AMOUNT                   0.849     0.882     0.865
+  CURRENCY                 0.915     0.935     0.925
+  FAILURE_REASON           0.333     0.400     0.364
+  LAST_ACCESS_DATE         1.000     1.000     1.000
+  NEW_PLAN                 1.000     0.571     0.727
+  OLD_PLAN                 0.750     0.600     0.667
+  PLAN_TYPE                0.862     0.862     0.862
+  RENEWAL_DATE             0.830     0.978     0.898
+  SERVICE_NAME             0.940     0.904     0.922
+  -------------------------------------------------
+  OVERALL                  0.878     0.889     0.884
+
+[2] Email Type Detection  (rule-based, full dataset)
+
+  Overall accuracy: 0.562
+
+  Type                                    F1  Support
+  ----------------------------------------------------
+  billing_confirmation                 0.405      154
+  cancellation_confirmation            0.842      114
+  free_trial_ending                    0.645      124
+  payment_failure                      0.552      135
+  payment_method_update                0.338      119
+  plan_upgrade_downgrade               0.765      135
+  promotional_discount                 0.836      118
+  refund_confirmation                  0.830      131
+  renewal_reminder                     0.605      126
+  subscription_confirmation            0.420      124
+
+[3] Combined Pipeline  (test set, n=124)
+
+  Email type accuracy      : 0.556
+  NER overall F1           : 0.884
+  End-to-end accuracy      : 0.419
+  Partial correct (type OK): 0.137
+
+  Best NER fields  : SERVICE_NAME (0.92), CURRENCY (0.92), LAST_ACCESS_DATE (1.00)
+  Worst NER fields : FAILURE_REASON (0.36), OLD_PLAN (0.67), NEW_PLAN (0.73)
+
+[4] Limitations
+
+  Rule-based detector may misclassify overlapping types (e.g., a renewal email
+    that also contains a discount keyword can be mislabelled as promotional).
+  NER fields with <10 test examples (NEW_PLAN, OLD_PLAN, FAILURE_REASON) have
+    high variance in F1 — results are not statistically reliable for those fields.
+  SERVICE_NAME detection is limited by the first-35%-of-body heuristic, which
+    fails for emails that introduce the service late (e.g. forwarded receipts).
+  ACCOUNT_IDENTIFIER is excluded from extraction due to noisy auto-labelling;
+    a manually reviewed subset could enable training in a future iteration.
+
+==============================================================

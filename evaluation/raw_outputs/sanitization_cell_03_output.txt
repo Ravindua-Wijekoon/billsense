@@ -1,0 +1,67 @@
+======================================================================
+ADDRESS label diagnostic  —  15 of 66 total spans
+======================================================================
+
+[ 1] email_id=218  chars 235–256
+       MATCHED : "45 Temple Lane, Kandy"
+       CONTEXT : "…y.  Billing address: Priya Jayasundara, 45 Temple Lane, Kandy…"
+
+[ 2] email_id=63  chars 536–558
+       MATCHED : "12 Sea Street, Colombo"
+       CONTEXT : "… Team  Billing address: Mohamed Jazeel, 12 Sea Street, Colombo 11…"
+
+[ 3] email_id=639  chars 233–254
+       MATCHED : "45 Temple Lane, Kandy"
+       CONTEXT : "…iately.  Billing address: Priya Sharma, 45 Temple Lane, Kandy  Best Regards, The SiteGround Team…"
+
+[ 4] email_id=234  chars 304–340
+       MATCHED : "350 Fifth Avenue, New York, NY 10118"
+       CONTEXT : "…in 2330.  Billing address: Lukas Weber, 350 Fifth Avenue, New York, NY 10118  Contact support at +1 212 555 0173 for…"
+
+[ 5] email_id=1272  chars 211–232
+       MATCHED : "45 Temple Lane, Kandy"
+       CONTEXT : "… Coursera  Billing address: Priya Nair, 45 Temple Lane, Kandy…"
+
+[ 6] email_id=141  chars 414–439
+       MATCHED : "123/4 Galle Road, Colombo"
+       CONTEXT : "…am  Billing address: Kasun Wijewardena, 123/4 Galle Road, Colombo 03…"
+
+[ 7] email_id=826  chars 244–274
+       MATCHED : "56/2 Duplication Road, Colombo"
+       CONTEXT : "…7852.  Billing address: Dilshan Herath, 56/2 Duplication Road, Colombo 03  The Spotify Team…"
+
+[ 8] email_id=98  chars 277–307
+       MATCHED : "56/2 Duplication Road, Colombo"
+       CONTEXT : "…39.  Billing address: Kasun Wijesuriya, 56/2 Duplication Road, Colombo 03…"
+
+[ 9] email_id=803  chars 245–281
+       MATCHED : "350 Fifth Avenue, New York, NY 10118"
+       CONTEXT : "…enAI.  Billing address: Mohamed Farhan, 350 Fifth Avenue, New York, NY 10118…"
+
+[10] email_id=1068  chars 217–239
+       MATCHED : "12 Sea Street, Colombo"
+       CONTEXT : "… 9561.  Billing address: Priya Agarwal, 12 Sea Street, Colombo 11…"
+
+[11] email_id=629  chars 323–365
+       MATCHED : "789 Market Street, San Francisco, CA 94102"
+       CONTEXT : "… Team  Billing address: Dilshan Perera, 789 Market Street, San Francisco, CA 94102…"
+
+[12] email_id=83  chars 249–287
+       MATCHED : "30 Collins Street, Melbourne, VIC 3000"
+       CONTEXT : "…n 5351.  Billing address: Priya Sharma, 30 Collins Street, Melbourne, VIC 3000…"
+
+[13] email_id=650  chars 502–527
+       MATCHED : "78 Peradeniya Road, Kandy"
+       CONTEXT : "…in.  Billing address: Priya Jayasuriya, 78 Peradeniya Road, Kandy  The Headspace Team…"
+
+[14] email_id=409  chars 616–641
+       MATCHED : "78 Peradeniya Road, Kandy"
+       CONTEXT : "…ed.  Billing address: Sahan Madushanka, 78 Peradeniya Road, Kandy  The Spotify Team…"
+
+[15] email_id=45  chars 516–541
+       MATCHED : "123/4 Galle Road, Colombo"
+       CONTEXT : "…ton.me.  Billing address: James Wright, 123/4 Galle Road, Colombo 03  The Proton Team…"
+
+======================================================================
+Total ADDRESS spans : 66
+If 0 ADDRESS spans found, RE_ADDRESS may be too strict — check the pattern.

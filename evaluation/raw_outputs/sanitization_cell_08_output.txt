@@ -1,0 +1,31 @@
+Kernel-restart guard complete.
+Best model saved to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/best_model
+============================================================
+NER Model vs. Regex Baseline — test set F1
+============================================================
+Entity       | Regex F1 |   NER F1 |  Improvement
+--------------------------------------------------
+PERSON       |   0.0000 |   0.9596 | N/A (regex=0)
+EMAIL        |   1.0000 |   0.9302 |          -7%
+PHONE        |   1.0000 |   0.9714 |          -3%
+CARD         |   1.0000 |   0.9929 |          -1%
+ADDRESS      |   1.0000 |   1.0000 |          +0%
+
+Comparison saved to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/regex_vs_ner_comparison.json
+
+============================================================
+Generating paper figures...
+============================================================
+
+<Figure size 1800x750 with 2 Axes>
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/outputs/figures/training_curves.png
+
+<Figure size 1650x900 with 1 Axes>
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/outputs/figures/ner_vs_regex_comparison.png
+
+<Figure size 1500x750 with 1 Axes>
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/outputs/figures/entity_distribution.png
+
+============================================================
+All 3 figures saved to: /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/outputs/figures
+============================================================

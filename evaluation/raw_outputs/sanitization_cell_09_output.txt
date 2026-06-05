@@ -1,0 +1,37 @@
+Exporting to ONNX FP32 …
+ONNX model saved to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/onnx
+
+Loading ONNX session from model.onnx …
+
+============================================================
+ONNX model — inference verification (3 examples)
+============================================================
+
+example_idx=33  email_id=34
+  Gold     : [('EMAIL', 'm.ashan@gmail.com')]
+  Predicted: [('EMAIL', 'm.ashan@gmail.com')]
+
+example_idx=351  email_id=352
+  Gold     : [('PERSON', 'Thilini')]
+  Predicted: [('PERSON', 'Thilini')]
+
+example_idx=839  email_id=840
+  Gold     : [('CARD', 'Visa ending in 6672')]
+  Predicted: [('CARD', 'Visa ending in 6672')]
+
+============================================================
+Model size comparison
+============================================================
+PyTorch model  (best_model/) : 261.7 MB
+ONNX FP32      (onnx/)       : 261.8 MB
+Size ratio (ONNX/PT)         : 1.00×
+
+Note: INT8 quantization (~0.25× size) will be applied in the next notebook.
+
+============================================================
+Artefacts produced
+============================================================
+  /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/best_model        — fine-tuned PyTorch model
+  /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/onnx              — ONNX FP32 model
+  /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/eval_results.json  — test-set metrics
+  /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/regex_vs_ner_comparison.json — baseline comparison

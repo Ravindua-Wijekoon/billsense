@@ -1,0 +1,13 @@
+=== Classification Report ===
+                  precision    recall  f1-score   support
+
+Non-Subscription     0.9897    1.0000    0.9948        96
+    Subscription     1.0000    0.9915    0.9957       117
+
+        accuracy                         0.9953       213
+       macro avg     0.9948    0.9957    0.9953       213
+    weighted avg     0.9954    0.9953    0.9953       213
+
+
+<Figure size 600x500 with 2 Axes>
+Saved output/confusion_matrix.png

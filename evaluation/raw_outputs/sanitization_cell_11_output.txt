@@ -1,0 +1,18 @@
+Loading INT8 quantized ONNX model ...
+  Model file : model_quantized.onnx  (62.6 MB)
+Running INT8 inference on 128 test examples ...
+
+======================================================================
+INT8 Quantized Model — Test Set Evaluation vs FP32 Baseline
+======================================================================
+Entity       |  FP32 F1 |  INT8 F1 |     Δ F1
+--------------------------------------------------
+PERSON       |   0.9596 |   0.9596 |  -0.0000
+EMAIL        |   0.9302 |   0.9302 |  +0.0000
+PHONE        |   0.9714 |   1.0000 |  +0.0286
+CARD         |   0.9929 |   0.9929 |  +0.0000
+ADDRESS      |   1.0000 |   1.0000 |  +0.0000
+--------------------------------------------------
+OVERALL      |   0.9700 |   0.9722 |  +0.0022
+
+Comparison saved to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/int8_vs_fp32_comparison.json

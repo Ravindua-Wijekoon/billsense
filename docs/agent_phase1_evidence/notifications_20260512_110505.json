@@ -1,0 +1,61 @@
+[
+  {
+    "created_at": "2026-05-12T05:27:57.109560+00:00",
+    "feedback": null,
+    "service_name": "Netflix",
+    "reasoning": "The user's Netflix subscriptions are renewing tomorrow, and they should be aware of the upcoming charges.",
+    "notification_type": "renewal_reminder",
+    "title": "Netflix renewal tomorrow",
+    "user_id": "bDtR2iyCFcWHwORRjkisir0h1T32",
+    "status": "pending",
+    "body": "Your Netflix Premium and Standard subscriptions are renewing tomorrow, May 13, 2026, at $15.99 each. Payment was successful.",
+    "priority": "medium",
+    "doc_id": "Hr6pxA0ILVKKExv9CNVC"
+  },
+  {
+    "created_at": "2026-05-12T05:27:55.345186+00:00",
+    "feedback": null,
+    "service_name": "Adobe Creative Cloud",
+    "reasoning": "The user needs to be informed about the upcoming charge for their Adobe Creative Cloud trial which will convert to a paid subscription in 1 day.",
+    "notification_type": "trial_ending",
+    "title": "Adobe Creative Cloud trial ending soon",
+    "user_id": "bDtR2iyCFcWHwORRjkisir0h1T32",
+    "status": "read",
+    "body": "Your Adobe Creative Cloud trial is ending. You will be charged $19.99 on May 13, 2026, and the trial officially ends on May 14, 2026.",
+    "priority": "high",
+    "doc_id": "QWUb8BLwKU2O2qsUg1wF"
+  },
+  {
+    "created_at": "2026-05-12T04:55:44.589671+00:00",
+    "feedback": null,
+    "service_name": "Spotify",
+    "reasoning": "Detected a high-priority payment failure for Spotify that occurred 4 days ago due to insufficient funds. No similar notification was sent recently.",
+    "notification_type": "payment_failed",
+    "title": "Spotify payment failed",
+    "user_id": "bDtR2iyCFcWHwORRjkisir0h1T32",
+    "status": "read",
+    "body": "Your Spotify Family payment of $16.99 failed 4 days ago due to insufficient funds. Update your payment method.",
+    "priority": "high",
+    "doc_id": "Oz0hvyBCDDWRJ94E1aMl"
+  },
+  {
+    "created_at": "2026-05-08T05:32:55.857000+00:00",
+    "type": "welcome",
+    "title": "Welcome to BillSense \ud83d\udc4b",
+    "user_id": "bDtR2iyCFcWHwORRjkisir0h1T32",
+    "status": "read",
+    "body": "Your account is all set. We'll scan your inbox and alert you about renewals, payment issues, and forgotten subscriptions.",
+    "priority": "normal",
+    "doc_id": "ledGbHdAZwwNhu1X5NMG"
+  },
+  {
+    "created_at": "2026-05-08T05:27:29.925000+00:00",
+    "type": "welcome",
+    "title": "Welcome to BillSense \ud83d\udc4b",
+    "user_id": "bDtR2iyCFcWHwORRjkisir0h1T32",
+    "status": "read",
+    "body": "Your account is all set. We'll scan your inbox and alert you about renewals, payment issues, and forgotten subscriptions.",
+    "priority": "normal",
+    "doc_id": "QyXaGMVMp4QmzJ5R0xju"
+  }
+]

@@ -1,0 +1,34 @@
+{
+  "_auto_generated": "Auto-collected from existing privacy-utility experiment. Do not edit by hand.",
+  "evaluation_name": "Extraction API End-to-End (token-level F1 on 200 emails) — raw text condition",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/privacy_utility_results.json"
+  ],
+  "date_measured": "from privacy_utility_results.json; date not embedded",
+  "methodology": "200 emails (random_seed=42) sent through the deployed extraction API. Per-field token-level F1 computed against ground-truth labels, skipping records where ground truth was NaN. Overall F1 is the mean across the 5 measured fields. This is a DIFFERENT methodology than the spaCy training evaluation (which is entity-level seqeval on 124 emails). Numbers are not directly comparable.",
+  "metrics": {
+    "sample_size": 200,
+    "random_seed": 42,
+    "eval_method": "token_f1_skipping_nan_ground_truth",
+    "raw_condition_A": {
+      "overall_f1": 0.7077,
+      "errors": 0,
+      "fields": {
+        "SERVICE_NAME":   {"token_f1": 0.8333, "exact_match": 0.83,   "support": 200, "skipped": 0,   "exact_count": 166},
+        "AMOUNT":         {"token_f1": 0.4727, "exact_match": 0.4727, "support": 165, "skipped": 35,  "exact_count": 78},
+        "RENEWAL_DATE":   {"token_f1": 0.9889, "exact_match": 0.9833, "support": 60,  "skipped": 140, "exact_count": 59},
+        "PLAN_TYPE":      {"token_f1": 0.6686, "exact_match": 0.0761, "support": 92,  "skipped": 108, "exact_count": 7},
+        "PAYMENT_STATUS": {"token_f1": 0.575,  "exact_match": 0.575,  "support": 200, "skipped": 0,   "exact_count": 115}
+      }
+    }
+  },
+  "honest_limitations": [
+    "Two extraction F1 numbers exist in the project: entity-level seqeval F1 = 0.8838 (test_results.json, n=124) and token-level F1 = 0.7077 (this file, n=200). The methodologies and metrics are different — entity-level requires exact span match, token-level allows partial credit. The paper must clearly distinguish them.",
+    "PLAN_TYPE token_f1 (0.6686) vs exact_match (0.0761) shows the model rarely produces the exact ground-truth string but usually shares tokens — a normalization gap, not a recall failure.",
+    "AMOUNT token_f1 (0.4727) is much lower than the spaCy test set AMOUNT F1 (0.8654) — this is the API/normalization step degrading raw NER outputs, not the model itself.",
+    "PAYMENT_STATUS was not part of the spaCy NER schema; the API derives it from rule logic, which limits accuracy to 0.575.",
+    "'Skipped' counts reflect emails where the field is genuinely absent (e.g., RENEWAL_DATE only present in 60/200); F1 is computed over present records only."
+  ],
+  "raw_output_excerpt": "A_raw overall_f1=0.7077  SERVICE_NAME=0.8333  AMOUNT=0.4727  RENEWAL_DATE=0.9889  PLAN_TYPE=0.6686  PAYMENT_STATUS=0.5750"
+}

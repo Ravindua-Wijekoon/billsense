@@ -1,0 +1,2 @@
+<Figure size 1200x550 with 1 Axes>
+Saved: /Users/ravinduwijekoon/Documents/FYR/billsense_extraction/output/per_field_performance.png

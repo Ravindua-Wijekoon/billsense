@@ -1,0 +1,25 @@
+Running evaluation on test set …
+
+<IPython.core.display.HTML object>
+
+============================================================
+Test set — entity-level evaluation (seqeval)
+============================================================
+              precision    recall  f1-score   support
+
+     ADDRESS       1.00      1.00      1.00         8
+        CARD       0.99      1.00      0.99        70
+       EMAIL       0.91      0.95      0.93        21
+      PERSON       0.92      1.00      0.96        95
+       PHONE       0.94      1.00      0.97        17
+
+   micro avg       0.95      1.00      0.97       211
+   macro avg       0.95      0.99      0.97       211
+weighted avg       0.95      1.00      0.97       211
+
+
+Evaluation results saved to /Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/eval_results.json
+
+Top confusion patterns (true → predicted):
+  I-EMAIL         → B-EMAIL         : 1
+  B-PERSON        → I-PERSON        : 1

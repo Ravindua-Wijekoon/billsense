@@ -1,0 +1,34 @@
+{
+  "_auto_generated": "Auto-collected from eval_results.json. Do not edit by hand.",
+  "evaluation_name": "PII Sanitization NER — test-set entity-level evaluation (FP32)",
+  "status": "DONE",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/models/distilbert-ner-sanitization/eval_results.json",
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_sanitization/notebooks/01_finetune_ner_sanitization.ipynb"
+  ],
+  "date_measured": "from notebook (saved cells); date not embedded",
+  "methodology": "Entity-level seqeval scoring on the held-out test split (128 emails per cell 11). Metrics: micro/macro/weighted-avg P/R/F1 plus per-entity.",
+  "metrics": {
+    "overall_micro_f1": 0.9700,
+    "micro_avg": {"precision": 0.9459, "recall": 0.9953, "f1": 0.9700, "support": 211},
+    "macro_avg": {"precision": 0.9524, "recall": 0.9905, "f1": 0.9708, "support": 211},
+    "weighted_avg": {"precision": 0.9468, "recall": 0.9953, "f1": 0.9702, "support": 211},
+    "per_entity": {
+      "PERSON":  {"precision": 0.9223, "recall": 1.0,    "f1": 0.9596, "support": 95},
+      "EMAIL":   {"precision": 0.9091, "recall": 0.9524, "f1": 0.9302, "support": 21},
+      "PHONE":   {"precision": 0.9444, "recall": 1.0,    "f1": 0.9714, "support": 17},
+      "CARD":    {"precision": 0.9859, "recall": 1.0,    "f1": 0.9929, "support": 70},
+      "ADDRESS": {"precision": 1.0,    "recall": 1.0,    "f1": 1.0,    "support": 8}
+    },
+    "top_confusion_patterns": {
+      "I-EMAIL_to_B-EMAIL": 1,
+      "B-PERSON_to_I-PERSON": 1
+    }
+  },
+  "honest_limitations": [
+    "ADDRESS test support is only 8 entities — F1=1.0 is consistent with the model learning the address template but not statistically robust.",
+    "Test set is drawn from the same synthetic dataset as training; performance on real, in-the-wild emails may differ.",
+    "Recall on PERSON, PHONE, CARD, ADDRESS is 1.0 — partly because the labelling rules are deterministic and the model has effectively memorized the patterns."
+  ],
+  "raw_output_excerpt": "============================================================\nTest set — entity-level evaluation (seqeval)\n============================================================\n              precision    recall  f1-score   support\n     ADDRESS       1.00      1.00      1.00         8\n        CARD       0.99      1.00      0.99        70\n       EMAIL       0.91      0.95      0.93        21\n      PERSON       0.92      1.00      0.96        95\n       PHONE       0.94      1.00      0.97        17\n   micro avg       0.95      1.00      0.97       211"
+}

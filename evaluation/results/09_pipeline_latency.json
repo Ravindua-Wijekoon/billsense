@@ -1,0 +1,406 @@
+{
+  "_auto_generated": "Placeholder for pending evaluation. Do not edit by hand.",
+  "evaluation_name": "End-to-end Pipeline Latency (extraction API + on-device sanitization)",
+  "status": "PARTIAL (extraction API measured; on-device Flutter legs pending)",
+  "source_files": [
+    "/Users/ravinduwijekoon/Documents/FYR/billsense_extraction/data/extraction_dataset_labeled.csv",
+    "/Users/ravinduwijekoon/Documents/Projects/billsense/evaluation/results/01b_classification_int8_quantization.json"
+  ],
+  "date_measured": "2026-05-17",
+  "summary_for_paper": {
+    "extraction_api_median_ms": 4.31,
+    "extraction_api_mean_ms": 5.28,
+    "extraction_api_p95_ms": 10.6,
+    "extraction_api_p99_ms": 13.0,
+    "classification_int8_mean_ms": 66.29,
+    "classification_int8_p95_ms": 68.73,
+    "note": "Classification latency from 01b_classification_int8_quantization.json. Extraction latency from localhost measurement. Flutter on-device legs pending."
+  },
+  "methodology": "Planned: 50 stratified emails (10 per primary email type). Measure median/mean/p95/p99 latency for (a) extraction API call, (b) on-device sanitization step, (c) end-to-end. Separate Flutter-side instrumentation captures the on-device leg via sync_service.dart.",
+  "metrics": null,
+  "honest_limitations": [
+    "Not yet measured. Requires running evaluation/scripts/measure_latency.py and integrating the Flutter snippet from evaluation/scripts/INSTRUCTIONS.md.",
+    "Network conditions will affect API latency \u2014 pin to a specific network/time-of-day for reproducibility.",
+    "Classification model CPU latency (35.87 ms mean, 42.18 ms p95) is already measured (see 01_classification.json) and should be reused, not re-measured."
+  ],
+  "raw_output_excerpt": "NOT FOUND IN AVAILABLE FILES \u2014 to be produced by evaluation/scripts/measure_latency.py",
+  "extraction_api_python": {
+    "date_measured": "2026-05-17T04:45:01.485596+00:00",
+    "api_url": "http://127.0.0.1:8001",
+    "n_per_type_requested": 5,
+    "n_per_type_actual": {
+      "billing_confirmation": 5,
+      "cancellation_confirmation": 5,
+      "free_trial_ending": 5,
+      "payment_failure": 5,
+      "payment_method_update": 5,
+      "plan_upgrade_downgrade": 5,
+      "promotional_discount": 5,
+      "refund_confirmation": 5,
+      "renewal_reminder": 5,
+      "subscription_confirmation": 5
+    },
+    "seed": 42,
+    "warmup_requests": 3,
+    "timeout_seconds": 30.0,
+    "summary": {
+      "per_type": {
+        "billing_confirmation": {
+          "n": 5,
+          "median_ms": 6.92,
+          "mean_ms": 7.43,
+          "p95_ms": 13.15,
+          "p99_ms": 13.71,
+          "min_ms": 2.67,
+          "max_ms": 13.85
+        },
+        "cancellation_confirmation": {
+          "n": 5,
+          "median_ms": 4.85,
+          "mean_ms": 5.33,
+          "p95_ms": 8.79,
+          "p99_ms": 9.45,
+          "min_ms": 2.78,
+          "max_ms": 9.62
+        },
+        "free_trial_ending": {
+          "n": 5,
+          "median_ms": 3.67,
+          "mean_ms": 4.39,
+          "p95_ms": 6.28,
+          "p99_ms": 6.34,
+          "min_ms": 2.88,
+          "max_ms": 6.35
+        },
+        "payment_failure": {
+          "n": 5,
+          "median_ms": 4.25,
+          "mean_ms": 4.57,
+          "p95_ms": 6.87,
+          "p99_ms": 7.31,
+          "min_ms": 3.18,
+          "max_ms": 7.42
+        },
+        "payment_method_update": {
+          "n": 5,
+          "median_ms": 2.83,
+          "mean_ms": 2.78,
+          "p95_ms": 3.08,
+          "p99_ms": 3.09,
+          "min_ms": 2.35,
+          "max_ms": 3.1
+        },
+        "plan_upgrade_downgrade": {
+          "n": 5,
+          "median_ms": 3.08,
+          "mean_ms": 5.25,
+          "p95_ms": 10.69,
+          "p99_ms": 11.83,
+          "min_ms": 2.99,
+          "max_ms": 12.11
+        },
+        "promotional_discount": {
+          "n": 5,
+          "median_ms": 6.75,
+          "mean_ms": 7.21,
+          "p95_ms": 10.51,
+          "p99_ms": 10.73,
+          "min_ms": 3.87,
+          "max_ms": 10.78
+        },
+        "refund_confirmation": {
+          "n": 5,
+          "median_ms": 4.95,
+          "mean_ms": 4.84,
+          "p95_ms": 8.5,
+          "p99_ms": 9.19,
+          "min_ms": 2.35,
+          "max_ms": 9.37
+        },
+        "renewal_reminder": {
+          "n": 5,
+          "median_ms": 4.38,
+          "mean_ms": 4.9,
+          "p95_ms": 6.84,
+          "p99_ms": 6.97,
+          "min_ms": 3.05,
+          "max_ms": 7.0
+        },
+        "subscription_confirmation": {
+          "n": 5,
+          "median_ms": 5.14,
+          "mean_ms": 6.06,
+          "p95_ms": 9.4,
+          "p99_ms": 9.42,
+          "min_ms": 3.1,
+          "max_ms": 9.43
+        }
+      },
+      "overall": {
+        "n": 50,
+        "median_ms": 4.31,
+        "mean_ms": 5.28,
+        "p95_ms": 10.6,
+        "p99_ms": 13.0
+      }
+    },
+    "request_log": [
+      {
+        "email_type": "billing_confirmation",
+        "status": 200,
+        "elapsed_ms": 2.67
+      },
+      {
+        "email_type": "billing_confirmation",
+        "status": 200,
+        "elapsed_ms": 10.37
+      },
+      {
+        "email_type": "billing_confirmation",
+        "status": 200,
+        "elapsed_ms": 6.92
+      },
+      {
+        "email_type": "billing_confirmation",
+        "status": 200,
+        "elapsed_ms": 3.36
+      },
+      {
+        "email_type": "billing_confirmation",
+        "status": 200,
+        "elapsed_ms": 13.85
+      },
+      {
+        "email_type": "cancellation_confirmation",
+        "status": 200,
+        "elapsed_ms": 5.48
+      },
+      {
+        "email_type": "cancellation_confirmation",
+        "status": 200,
+        "elapsed_ms": 3.92
+      },
+      {
+        "email_type": "cancellation_confirmation",
+        "status": 200,
+        "elapsed_ms": 2.78
+      },
+      {
+        "email_type": "cancellation_confirmation",
+        "status": 200,
+        "elapsed_ms": 9.62
+      },
+      {
+        "email_type": "cancellation_confirmation",
+        "status": 200,
+        "elapsed_ms": 4.85
+      },
+      {
+        "email_type": "free_trial_ending",
+        "status": 200,
+        "elapsed_ms": 2.88
+      },
+      {
+        "email_type": "free_trial_ending",
+        "status": 200,
+        "elapsed_ms": 6.02
+      },
+      {
+        "email_type": "free_trial_ending",
+        "status": 200,
+        "elapsed_ms": 3.67
+      },
+      {
+        "email_type": "free_trial_ending",
+        "status": 200,
+        "elapsed_ms": 6.35
+      },
+      {
+        "email_type": "free_trial_ending",
+        "status": 200,
+        "elapsed_ms": 3.02
+      },
+      {
+        "email_type": "payment_failure",
+        "status": 200,
+        "elapsed_ms": 3.32
+      },
+      {
+        "email_type": "payment_failure",
+        "status": 200,
+        "elapsed_ms": 4.25
+      },
+      {
+        "email_type": "payment_failure",
+        "status": 200,
+        "elapsed_ms": 4.67
+      },
+      {
+        "email_type": "payment_failure",
+        "status": 200,
+        "elapsed_ms": 7.42
+      },
+      {
+        "email_type": "payment_failure",
+        "status": 200,
+        "elapsed_ms": 3.18
+      },
+      {
+        "email_type": "payment_method_update",
+        "status": 200,
+        "elapsed_ms": 3.1
+      },
+      {
+        "email_type": "payment_method_update",
+        "status": 200,
+        "elapsed_ms": 2.83
+      },
+      {
+        "email_type": "payment_method_update",
+        "status": 200,
+        "elapsed_ms": 3.01
+      },
+      {
+        "email_type": "payment_method_update",
+        "status": 200,
+        "elapsed_ms": 2.62
+      },
+      {
+        "email_type": "payment_method_update",
+        "status": 200,
+        "elapsed_ms": 2.35
+      },
+      {
+        "email_type": "plan_upgrade_downgrade",
+        "status": 200,
+        "elapsed_ms": 12.11
+      },
+      {
+        "email_type": "plan_upgrade_downgrade",
+        "status": 200,
+        "elapsed_ms": 5.01
+      },
+      {
+        "email_type": "plan_upgrade_downgrade",
+        "status": 200,
+        "elapsed_ms": 3.06
+      },
+      {
+        "email_type": "plan_upgrade_downgrade",
+        "status": 200,
+        "elapsed_ms": 3.08
+      },
+      {
+        "email_type": "plan_upgrade_downgrade",
+        "status": 200,
+        "elapsed_ms": 2.99
+      },
+      {
+        "email_type": "promotional_discount",
+        "status": 200,
+        "elapsed_ms": 10.78
+      },
+      {
+        "email_type": "promotional_discount",
+        "status": 200,
+        "elapsed_ms": 3.87
+      },
+      {
+        "email_type": "promotional_discount",
+        "status": 200,
+        "elapsed_ms": 9.43
+      },
+      {
+        "email_type": "promotional_discount",
+        "status": 200,
+        "elapsed_ms": 5.23
+      },
+      {
+        "email_type": "promotional_discount",
+        "status": 200,
+        "elapsed_ms": 6.75
+      },
+      {
+        "email_type": "refund_confirmation",
+        "status": 200,
+        "elapsed_ms": 2.35
+      },
+      {
+        "email_type": "refund_confirmation",
+        "status": 200,
+        "elapsed_ms": 5.06
+      },
+      {
+        "email_type": "refund_confirmation",
+        "status": 200,
+        "elapsed_ms": 4.95
+      },
+      {
+        "email_type": "refund_confirmation",
+        "status": 200,
+        "elapsed_ms": 2.49
+      },
+      {
+        "email_type": "refund_confirmation",
+        "status": 200,
+        "elapsed_ms": 9.37
+      },
+      {
+        "email_type": "renewal_reminder",
+        "status": 200,
+        "elapsed_ms": 6.2
+      },
+      {
+        "email_type": "renewal_reminder",
+        "status": 200,
+        "elapsed_ms": 3.88
+      },
+      {
+        "email_type": "renewal_reminder",
+        "status": 200,
+        "elapsed_ms": 3.05
+      },
+      {
+        "email_type": "renewal_reminder",
+        "status": 200,
+        "elapsed_ms": 7.0
+      },
+      {
+        "email_type": "renewal_reminder",
+        "status": 200,
+        "elapsed_ms": 4.38
+      },
+      {
+        "email_type": "subscription_confirmation",
+        "status": 200,
+        "elapsed_ms": 9.43
+      },
+      {
+        "email_type": "subscription_confirmation",
+        "status": 200,
+        "elapsed_ms": 5.14
+      },
+      {
+        "email_type": "subscription_confirmation",
+        "status": 200,
+        "elapsed_ms": 9.28
+      },
+      {
+        "email_type": "subscription_confirmation",
+        "status": 200,
+        "elapsed_ms": 3.1
+      },
+      {
+        "email_type": "subscription_confirmation",
+        "status": 200,
+        "elapsed_ms": 3.34
+      }
+    ],
+    "honest_limitations": [
+      "Wall-clock latency includes network round-trip to localhost \u2014 negligible but not zero.",
+      "Single-machine measurement; multi-tenant production load will be higher.",
+      "If the API calls an external LLM, latency is dominated by the upstream provider.",
+      "5 emails per type yields wide CIs for tail percentiles (p95, p99)."
+    ]
+  }
+}

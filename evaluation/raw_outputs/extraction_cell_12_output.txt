@@ -1,0 +1,75 @@
+
+============================================================
+Sample 1: Hi [NAME], Your Netflix Premium plan has been charged LKR 1,500. Your next renewal date is...
+============================================================
+  EMAIL_TYPE         = 'renewal_reminder'
+  PAYMENT_STATUS     = 'pending'
+  SERVICE_NAME       = 'Netflix'
+  PLAN_TYPE          = 'Premium'
+  OLD_PLAN           = None  ← null
+  NEW_PLAN           = None  ← null
+  AMOUNT             = None  ← null
+  CURRENCY           = 'LKR'
+  RENEWAL_DATE       = 'May 10, 2026'
+  FAILURE_REASON     = None  ← null
+  LAST_ACCESS_DATE   = None  ← null
+
+============================================================
+Sample 2: Hi [NAME], We could not process the LKR 590 monthly charge for your Surfshark VPN subscrip...
+============================================================
+  EMAIL_TYPE         = 'payment_failure'
+  PAYMENT_STATUS     = 'failed'
+  SERVICE_NAME       = 'Surfshark'
+  PLAN_TYPE          = None  ← null
+  OLD_PLAN           = None  ← null
+  NEW_PLAN           = None  ← null
+  AMOUNT             = None  ← null
+  CURRENCY           = 'LKR'
+  RENEWAL_DATE       = None  ← null
+  FAILURE_REASON     = 'card was declined because the billing address does not match the card records'
+  LAST_ACCESS_DATE   = None  ← null
+
+============================================================
+Sample 3: Hi [NAME], Your Spotify Premium Family subscription renews on April 25, 2026. You will be ...
+============================================================
+  EMAIL_TYPE         = 'renewal_reminder'
+  PAYMENT_STATUS     = 'pending'
+  SERVICE_NAME       = 'Spotify'
+  PLAN_TYPE          = 'Premium'
+  OLD_PLAN           = None  ← null
+  NEW_PLAN           = None  ← null
+  AMOUNT             = '15.99'
+  CURRENCY           = None  ← null
+  RENEWAL_DATE       = 'April 25, 2026'
+  FAILURE_REASON     = None  ← null
+  LAST_ACCESS_DATE   = None  ← null
+
+============================================================
+Sample 4: Hi [NAME], Your SiteGround GrowBig hosting plan for mywebsite.com has been cancelled. You ...
+============================================================
+  EMAIL_TYPE         = 'cancellation_confirmation'
+  PAYMENT_STATUS     = 'cancelled'
+  SERVICE_NAME       = 'SiteGround'
+  PLAN_TYPE          = None  ← null
+  OLD_PLAN           = None  ← null
+  NEW_PLAN           = None  ← null
+  AMOUNT             = None  ← null
+  CURRENCY           = None  ← null
+  RENEWAL_DATE       = None  ← null
+  FAILURE_REASON     = None  ← null
+  LAST_ACCESS_DATE   = 'December 31, 2025'
+
+============================================================
+Sample 5: Hi [NAME], You have been upgraded from Slack Pro to Slack Business+. Your new monthly char...
+============================================================
+  EMAIL_TYPE         = 'plan_upgrade_downgrade'
+  PAYMENT_STATUS     = 'success'
+  SERVICE_NAME       = None  ← null
+  PLAN_TYPE          = None  ← null
+  OLD_PLAN           = None  ← null
+  NEW_PLAN           = 'from Slack Pro to Slack Business+'
+  AMOUNT             = None  ← null
+  CURRENCY           = None  ← null
+  RENEWAL_DATE       = None  ← null
+  FAILURE_REASON     = None  ← null
+  LAST_ACCESS_DATE   = None  ← null

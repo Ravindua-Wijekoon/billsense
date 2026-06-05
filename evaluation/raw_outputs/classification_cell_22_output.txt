@@ -1,0 +1,27 @@
+═══════════════════════════════════════════════════════
+  BILLSENSE CLASSIFICATION MODEL — SUMMARY
+═══════════════════════════════════════════════════════
+DATASET
+  Total emails:          2125
+  Subscription (1):      1164
+  Non-subscription (0):  961
+MODEL
+  Architecture:          DistilBERT-base-uncased
+  Parameters:            66,955,010
+  Max input length:      256 tokens
+  Training epochs:       5
+PERFORMANCE (Test Set, 95% CI)
+  Accuracy:   0.9953  [0.9812, 1.0000]
+  Precision:  1.0000  [1.0000, 1.0000]
+  Recall:     0.9915  [0.9695, 1.0000]
+  F1-Score:   0.9957  [0.9845, 1.0000]
+  AUC-ROC:    0.9963  [0.9864, 1.0000]
+DEPLOYMENT
+  PyTorch model size:    255.41 MB
+  INT8 TFLite size:      N/A (TFLite conversion skipped)
+  Size reduction:        N/A
+  CPU inference latency: 35.87 ms mean, 42.18 ms p95
+EMAIL TYPE DETECTION
+  Method:                Rule-based keyword matching
+  Accuracy:              0.7350
+═══════════════════════════════════════════════════════

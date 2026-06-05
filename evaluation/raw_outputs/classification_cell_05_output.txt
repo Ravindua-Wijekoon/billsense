@@ -1,0 +1,11 @@
+Train: 1700 rows
+  label=0: 769 (45.2%)
+  label=1: 931 (54.8%)
+Val  : 212 rows
+  label=0: 96 (45.3%)
+  label=1: 116 (54.7%)
+Test : 213 rows
+  label=0: 96 (45.1%)
+  label=1: 117 (54.9%)
+
+Total: 2125

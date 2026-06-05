@@ -1,0 +1,13 @@
+/opt/homebrew/lib/python3.11/site-packages/tqdm/auto.py:21: TqdmWarning: IProgress not found. Please update jupyter and ipywidgets. See https://ipywidgets.readthedocs.io/en/stable/user_install.html
+  from .autonotebook import tqdm as notebook_tqdm
+
+Python:       3.11.15
+PyTorch:      2.11.0
+Transformers: 5.6.2
+scikit-learn: 1.8.0
+pandas:       3.0.2
+numpy:        2.4.4
+
+CUDA available: False
+MPS available:  True
+Device: Apple Silicon MPS
