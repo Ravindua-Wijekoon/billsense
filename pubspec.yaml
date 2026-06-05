@@ -67,6 +67,33 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.6
+
+# App icon generation: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: "assets/branding/app_icon.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  background_color_ios: "#000000"
+  web:
+    generate: false
+  windows:
+    generate: false
+  macos:
+    generate: false
+
+# Splash screen generation: dart run flutter_native_splash:create
+flutter_native_splash:
+  color: "#000000"
+  image: "assets/branding/splash_logo.png"
+  android: true
+  ios: true
+  web: false
+  android_12:
+    color: "#000000"
+    image: "assets/branding/splash_logo_android12.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
