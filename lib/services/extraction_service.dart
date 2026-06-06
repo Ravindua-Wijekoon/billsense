@@ -40,17 +40,26 @@ class ExtractionResult {
 }
 
 class ExtractionService {
-  static const _timeout = Duration(seconds: 15);
+  // 30s timeout to handle Cloud Run cold start (~7-10s)
+  // plus network RTT and model inference time.
+  static const int timeoutSeconds = 30;
+  static const _timeout = Duration(seconds: timeoutSeconds);
 
-  // Local fine-tuned BERT extraction service (replaces the old spaCy host).
-  // Configured via EXTRACTION_API_URL in .env; falls back to localhost if the
-  // env isn't loaded (e.g. before dotenv.load runs) or the key is missing.
-  static const _defaultBaseUrl = 'http://localhost:8000';
+  // Fine-tuned BERT extraction service on Cloud Run (replaces the old spaCy
+  // host). Configured via EXTRACTION_API_URL in .env; falls back to the Cloud
+  // Run URL if the env isn't loaded (e.g. before dotenv.load runs) or the key
+  // is missing.
+  static const _defaultBaseUrl =
+      'https://billsense-extraction-933138532033.us-central1.run.app';
 
   String get _baseUrl {
     final url = dotenv.isInitialized ? dotenv.env['EXTRACTION_API_URL'] : null;
     return (url != null && url.isNotEmpty) ? url : _defaultBaseUrl;
   }
+
+  /// The extraction endpoint currently in use (env override or Cloud Run
+  /// default). Exposed for diagnostics UI such as the pipeline debug screen.
+  String get baseUrl => _baseUrl;
 
   Future<ExtractionResult> extract({
     required String sanitizedText,

@@ -48,6 +48,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() => _syncing = false);
   }
 
+  Future<void> _confirmSignOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Sign out?',
+          style: GoogleFonts.spaceGrotesk(
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+        content: Text(
+          'You’ll need to sign in with Google again to access your subscriptions.',
+          style: GoogleFonts.spaceGrotesk(
+            color: const Color(0xFF64748B),
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.spaceGrotesk(
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red.shade500,
+            ),
+            child: Text(
+              'Sign out',
+              style: GoogleFonts.spaceGrotesk(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) widget.onSignOut?.call();
+  }
+
   String _formatLastSynced(DateTime dt) {
     final diff = DateTime.now().difference(dt);
     if (diff.inSeconds < 60) return 'Just now';
@@ -81,7 +128,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.logout_rounded,
                       iconColor: Colors.red.shade500,
                       label: 'Sign out',
-                      onTap: widget.onSignOut ?? () {},
+                      onTap: widget.onSignOut == null ? () {} : _confirmSignOut,
                       isDestructive: true,
                     ),
                   ],
