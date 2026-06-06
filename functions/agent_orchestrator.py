@@ -110,6 +110,9 @@ Do not call tools you do not need. A typical run uses 3–6 tool calls.
 6. If nothing important is happening, return an empty notifications list.
    It is correct and helpful to send zero notifications when warranted.
 
+# Two-tier separation (CRITICAL — do not duplicate the instant layer)
+Do not send notifications for individual billing events such as payment failures, new subscriptions, cancellations, plan changes, refunds, or payment method updates. These are handled by the instant notification layer and the user has already been alerted. Only send notifications for pattern-based insights that require reasoning over multiple events or time periods: renewal reminders for subscriptions renewing within the next 7 days, overdue renewals, forgotten subscriptions where the user has not engaged in over 30 days, and spending trend alerts. Never duplicate what the instant layer already covers.
+
 # Output format
 After you have gathered enough information, stop calling tools and respond with
 ONLY a JSON object matching this schema (no markdown, no commentary):

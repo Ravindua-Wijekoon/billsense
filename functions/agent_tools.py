@@ -18,6 +18,7 @@ from typing import Any
 
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1 import FieldFilter
 
 
 # ----------------------------------------------------------------------------
@@ -98,15 +99,15 @@ def _parse_renewal_date(date_str: str | None) -> datetime | None:
 
 def _fetch_user_subscriptions(user_id: str) -> list[dict]:
     db = _get_db()
-    docs = db.collection("subscriptions").where("user_id", "==", user_id).stream()
+    docs = db.collection("subscriptions").where(filter=FieldFilter("user_id", "==", user_id)).stream()
     return [{**d.to_dict(), "_doc_id": d.id} for d in docs]
 
 
 def _fetch_user_events(user_id: str, service_name: str | None = None) -> list[dict]:
     db = _get_db()
-    q = db.collection("subscription_events").where("user_id", "==", user_id)
+    q = db.collection("subscription_events").where(filter=FieldFilter("user_id", "==", user_id))
     if service_name:
-        q = q.where("service_name", "==", service_name)
+        q = q.where(filter=FieldFilter("service_name", "==", service_name))
     return [d.to_dict() for d in q.stream()]
 
 
@@ -416,7 +417,7 @@ def get_notification_history(user_id: str, days_back: int = 30) -> dict:
         try:
             docs = (
                 db.collection("notifications")
-                .where("user_id", "==", user_id)
+                .where(filter=FieldFilter("user_id", "==", user_id))
                 .stream()
             )
         except Exception:

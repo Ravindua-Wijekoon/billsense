@@ -11,12 +11,13 @@ import os
 from datetime import datetime, timezone
 
 from firebase_admin import credentials, initialize_app
-from firebase_functions import https_fn, scheduler_fn
+from firebase_functions import firestore_fn, https_fn, scheduler_fn
 from firebase_functions.options import set_global_options
 
 from agent_orchestrator import run_agent
 from notification_sender import deliver_all
 from agent_tools import _get_db
+from instant_notifications import handle_subscription_event
 from user_helpers import get_all_user_ids
 
 # Initialize Firebase Admin once at cold start.
@@ -108,6 +109,49 @@ def _run_for_all_users() -> dict:
         f"{total_notifications} notifications, {duration_seconds}s"
     )
     return summary
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# INSTANT layer: Firestore-triggered function (production — fires on every write)
+#
+# Tier 1 of the two-tier notification architecture. Triggers the moment the
+# email-processing pipeline writes a new subscription_events document, mapping a
+# single event to an immediate push. Pattern-based reasoning is intentionally NOT
+# done here — that is the smart agent's job (scheduled_agent_run, every 6 hours).
+# See instant_notifications.py and INSTANT_NOTIFICATIONS.md.
+# ─────────────────────────────────────────────────────────────────────────────
+
+@firestore_fn.on_document_created(
+    document="subscription_events/{event_id}",
+    timeout_sec=60,
+    memory=256,
+)
+def on_new_subscription_event(
+    event: firestore_fn.Event[firestore_fn.DocumentSnapshot | None],
+) -> None:
+    """Fire an instant notification when a new subscription_events doc is created.
+
+    Reads user_id, service_name, email_type, amount, currency, failure_reason
+    from the new document and delegates to instant_notifications. Never raises —
+    a failure here must not block the email-processing pipeline.
+    """
+    snapshot = event.data
+    if snapshot is None:
+        print("[on_new_subscription_event] no snapshot in event — skipping")
+        return
+
+    data = snapshot.to_dict() or {}
+    event_id = (getattr(event, "params", None) or {}).get("event_id")
+    print(
+        f"[on_new_subscription_event] new event doc={event_id} "
+        f"user={data.get('user_id')} service={data.get('service_name')} "
+        f"email_type={data.get('email_type')}"
+    )
+    try:
+        result = handle_subscription_event(data)
+        print(f"[on_new_subscription_event] result={result}")
+    except Exception as e:
+        print(f"[on_new_subscription_event] handler crashed: {e}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

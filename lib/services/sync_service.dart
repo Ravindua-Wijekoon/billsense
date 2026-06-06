@@ -85,7 +85,7 @@ class SilentSyncResult {
 
 class SyncService {
   static const _lastSyncKey = 'last_sync_timestamp';
-  static const _maxEmails = 1500;
+  static const _maxEmails = 100;
   static const _chunkSize = 5;
 
   final ClassificationService _classifier;

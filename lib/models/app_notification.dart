@@ -62,4 +62,22 @@ class AppNotification {
   }
 
   bool get isRead => status == 'read';
+
+  AppNotification copyWith({String? status}) {
+    return AppNotification(
+      id: id,
+      serviceName: serviceName,
+      title: title,
+      body: body,
+      priority: priority,
+      notificationType: notificationType,
+      reasoning: reasoning,
+      createdAt: createdAt,
+      status: status ?? this.status,
+      deepLink: deepLink,
+      sentAt: sentAt,
+      fcmMessageId: fcmMessageId,
+      fcmError: fcmError,
+    );
+  }
 }
