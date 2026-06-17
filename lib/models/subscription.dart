@@ -13,6 +13,9 @@ class Subscription {
     this.emailType,
     required this.lastUpdated,
     required this.emailCount,
+    this.manuallyMarkedPaid = false,
+    this.manualPaidDate,
+    this.manualPaidAmount,
   });
 
   final String docId;
@@ -26,6 +29,17 @@ class Subscription {
   final String? emailType;
   final DateTime lastUpdated;
   final int emailCount;
+
+  /// True when the user manually confirmed a failed payment as paid. Once set,
+  /// [FirestoreService.upsertSubscription] stops letting incoming emails
+  /// overwrite [paymentStatus], so a full re-sync can't revert it.
+  final bool manuallyMarkedPaid;
+
+  /// The (non-future) date the user said they paid on.
+  final DateTime? manualPaidDate;
+
+  /// The amount the user confirmed they paid.
+  final String? manualPaidAmount;
 
   factory Subscription.fromFirestore(DocumentSnapshot doc) {
     final d = doc.data() as Map<String, dynamic>;
@@ -41,6 +55,9 @@ class Subscription {
       emailType: d['email_type'] as String?,
       lastUpdated: (d['last_updated'] as Timestamp?)?.toDate() ?? DateTime.now(),
       emailCount: d['email_count'] as int? ?? 1,
+      manuallyMarkedPaid: d['manually_marked_paid'] as bool? ?? false,
+      manualPaidDate: (d['manual_paid_date'] as Timestamp?)?.toDate(),
+      manualPaidAmount: d['manual_paid_amount'] as String?,
     );
   }
 
@@ -55,7 +72,35 @@ class Subscription {
         'email_type': emailType,
         'last_updated': FieldValue.serverTimestamp(),
         'email_count': emailCount,
+        'manually_marked_paid': manuallyMarkedPaid,
+        'manual_paid_date':
+            manualPaidDate == null ? null : Timestamp.fromDate(manualPaidDate!),
+        'manual_paid_amount': manualPaidAmount,
       };
+
+  Subscription copyWith({
+    String? paymentStatus,
+    bool? manuallyMarkedPaid,
+    DateTime? manualPaidDate,
+    String? manualPaidAmount,
+  }) {
+    return Subscription(
+      docId: docId,
+      userId: userId,
+      serviceName: serviceName,
+      planType: planType,
+      amount: amount,
+      currency: currency,
+      nextRenewalDate: nextRenewalDate,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      emailType: emailType,
+      lastUpdated: lastUpdated,
+      emailCount: emailCount,
+      manuallyMarkedPaid: manuallyMarkedPaid ?? this.manuallyMarkedPaid,
+      manualPaidDate: manualPaidDate ?? this.manualPaidDate,
+      manualPaidAmount: manualPaidAmount ?? this.manualPaidAmount,
+    );
+  }
 
   double? get amountDouble {
     if (amount == null) return null;
@@ -70,7 +115,8 @@ class Subscription {
     return d.isAfter(now) && d.isBefore(now.add(const Duration(days: 7)));
   }
 
-  bool get isPaymentFailed => paymentStatus?.toLowerCase() == 'failed';
+  bool get isPaymentFailed =>
+      !manuallyMarkedPaid && paymentStatus?.toLowerCase() == 'failed';
 }
 
 class SubscriptionEvent {
@@ -88,6 +134,7 @@ class SubscriptionEvent {
     this.newPlan,
     required this.processedAt,
     required this.rawEmailId,
+    this.injectedByUser = false,
   });
 
   final String docId;
@@ -103,6 +150,10 @@ class SubscriptionEvent {
   final String? newPlan;
   final DateTime processedAt;
   final String rawEmailId;
+
+  /// True for events created by the user (e.g. "mark as paid"), as opposed to
+  /// events extracted from a billing email.
+  final bool injectedByUser;
 
   factory SubscriptionEvent.fromFirestore(DocumentSnapshot doc) {
     final d = doc.data() as Map<String, dynamic>;
@@ -121,6 +172,7 @@ class SubscriptionEvent {
       processedAt:
           (d['processed_at'] as Timestamp?)?.toDate() ?? DateTime.now(),
       rawEmailId: d['raw_email_id'] as String? ?? '',
+      injectedByUser: d['injected_by_user'] as bool? ?? false,
     );
   }
 
@@ -137,5 +189,6 @@ class SubscriptionEvent {
         'new_plan': newPlan,
         'processed_at': FieldValue.serverTimestamp(),
         'raw_email_id': rawEmailId,
+        'injected_by_user': injectedByUser,
       };
 }

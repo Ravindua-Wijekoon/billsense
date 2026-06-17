@@ -51,7 +51,7 @@ import 'widgets/pressable.dart';
 DateTime? _appLaunchedAt;
 
 /// Minimum time the splash stays on screen before we remove it.
-const _minSplashVisible = Duration(milliseconds: 700);
+const _minSplashVisible = Duration(milliseconds: 300);
 
 /// Remove the native splash, but not before [_minSplashVisible] has elapsed
 /// since launch. On a fast cold start this holds the splash long enough to be
@@ -107,6 +107,7 @@ class BillSenseApp extends StatelessWidget {
     );
 
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: scaffoldMessengerKey,
       title: 'BillSense',
       theme: ThemeData(
@@ -1250,6 +1251,41 @@ class _EmailCard extends StatelessWidget {
   }
 }
 
+/// Fetches the Gmail message [emailId] and opens it in the in-app email viewer.
+/// Shows a brief loading overlay while fetching and a SnackBar on failure (e.g.
+/// the message was deleted in Gmail or access was revoked).
+Future<void> openEmailInApp(
+  BuildContext context,
+  GmailService gmailService,
+  String emailId,
+) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+
+  // Lightweight blocking spinner while we fetch the single message.
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.black26,
+    builder: (_) => const Center(
+      child: CircularProgressIndicator(color: Color(0xFF1D4ED8)),
+    ),
+  );
+
+  try {
+    final message = await gmailService.fetchMessageById(emailId);
+    navigator.pop(); // dismiss the spinner
+    navigator.push(
+      MaterialPageRoute(builder: (_) => EmailDetailScreen(message: message)),
+    );
+  } catch (_) {
+    navigator.pop(); // dismiss the spinner
+    messenger.showSnackBar(
+      const SnackBar(content: Text("Couldn't open this email.")),
+    );
+  }
+}
+
 class EmailDetailScreen extends StatefulWidget {
   const EmailDetailScreen({super.key, required this.message});
 
@@ -1547,6 +1583,25 @@ class GmailService {
 
     _account = account;
     return account;
+  }
+
+  /// Fetches a single Gmail message by its id and returns it as an
+  /// [EmailMessage]. Used to open the original email behind a subscription
+  /// event in the in-app viewer.
+  Future<EmailMessage> fetchMessageById(String id) async {
+    final account = await _ensureAccount(interactive: false);
+    if (account == null) {
+      throw StateError(
+        'Gmail permission required. Please sign out and reconnect.',
+      );
+    }
+
+    final headers = await account.authHeaders;
+    final authClient = GoogleAuthClient(headers);
+    final gmailApi = gmail.GmailApi(authClient);
+
+    final message = await gmailApi.users.messages.get('me', id, format: 'full');
+    return EmailMessage.fromGmail(message);
   }
 
   Future<List<EmailMessage>> fetchLatest({
@@ -2150,6 +2205,8 @@ class _MainShellState extends State<MainShell> {
           builder: (_) => SubscriptionDetailScreen(
             subscription: subscription,
             userId: _userId,
+            onOpenEmail: (ctx, id) =>
+                openEmailInApp(ctx, widget.gmailService, id),
           ),
         ),
       );
@@ -2210,7 +2267,12 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardScreen(account: widget.account, userId: _userId, onSyncNow: _runSilentSync),
+      DashboardScreen(
+        account: widget.account,
+        userId: _userId,
+        onSyncNow: _runSilentSync,
+        onOpenEmail: (ctx, id) => openEmailInApp(ctx, widget.gmailService, id),
+      ),
       EmailListScreen(gmailService: widget.gmailService),
       NotificationsScreen(userId: _userId),
       SettingsScreen(onSignOut: _signOut, userId: _userId, onSyncNow: _runSilentSync),

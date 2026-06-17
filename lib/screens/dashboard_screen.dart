@@ -18,11 +18,17 @@ class DashboardScreen extends StatefulWidget {
     required this.account,
     required this.userId,
     this.onSyncNow,
+    this.onOpenEmail,
   });
 
   final GoogleSignInAccount account;
   final String userId;
   final Future<void> Function()? onSyncNow;
+
+  /// Opens the original Gmail message (by raw id) in the in-app viewer. Passed
+  /// down to [SubscriptionDetailScreen] so event tiles can link to their email.
+  final Future<void> Function(BuildContext context, String emailId)?
+      onOpenEmail;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -448,6 +454,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       builder: (_) => SubscriptionDetailScreen(
                         subscription: subs[i],
                         userId: widget.userId,
+                        onOpenEmail: widget.onOpenEmail,
                       ),
                     ),
                   ),
