@@ -2,7 +2,7 @@
   "_auto_generated": "Auto-collected from evaluation/scripts/agentic_ai_eval.py.",
   "evaluation_name": "Agentic AI (ReAct) vs Rule-Based Baseline \u2014 notification quality",
   "status": "DONE",
-  "date_measured": "2026-05-17T11:48:09.155804+00:00",
+  "date_measured": "2026-06-18T08:58:15.332631+00:00",
   "agent_endpoint": "https://us-central1-billsense-b1f1f.cloudfunctions.net/trigger_agent",
   "n_scenarios": 5,
   "reps_per_scenario": 5,
@@ -47,26 +47,26 @@
       "false_positive_rate": 0.0
     },
     "react_agent": {
-      "precision": 0.7407,
-      "recall": 0.8,
-      "f1": 0.7692,
-      "tp": 20,
-      "fp": 7,
-      "fn": 5,
-      "coverage": 0.8,
-      "false_positive_rate": 0.2593
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 25,
+      "fp": 0,
+      "fn": 0,
+      "coverage": 1.0,
+      "false_positive_rate": 0.0
     }
   },
   "qualitative_reasoning_samples": [
     {
       "scenario": "S1",
       "user_id": "eval_agent_S1_0",
-      "iteration_count": 6,
-      "duration_ms": 6234,
+      "iteration_count": 7,
+      "duration_ms": 8838,
       "thoughts": [
         {
-          "iteration": 6,
-          "text": "{\"notifications\": [{\"service_name\": \"Netflix\", \"title\": \"Netflix payment failed\", \"body\": \"Your Netflix payment of $15.99 USD failed today. Please update your payment method to avoid service interruption.\", \"priority\": \"high\", \"notification_type\": \"payment_failed\", \"reasoning\": \"A Netflix payment failed today. This is a high-priority issue requiring immediate user attention to prevent service interruption.\"}]}"
+          "iteration": 7,
+          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Netflix\",\n      \"title\": \"Netflix payment failed\",\n      \"body\": \"Your Netflix payment of $15.99 USD failed today. Please update your payment method.\",\n      \"priority\": \"high\",\n      \"notification_type\": \"payment_failed\",\n      \"reasoning\": \"A recent payment for Netflix failed today, requiring immediate user attention to avoid service interruption.\"\n    }\n  ]\n}\n```"
         }
       ],
       "actions": [
@@ -102,9 +102,14 @@
           "iteration": 5,
           "tool": "detect_forgotten_subscriptions",
           "args": {
-            "min_wasted": 10,
-            "dormant_days": 60
+            "dormant_days": 60,
+            "min_wasted": 10
           }
+        },
+        {
+          "iteration": 6,
+          "tool": "calculate_yearly_projection",
+          "args": {}
         }
       ],
       "observations": [
@@ -128,7 +133,7 @@
                 "amount": 15.99,
                 "currency": "USD",
                 "failure_reason": null,
-                "failure_date": "2026-05-17T11:35:58.065000+00:00",
+                "failure_date": "2026-06-18T08:43:57.478000+00:00",
                 "days_since_failure": 0
               }
             ]
@@ -157,16 +162,35 @@
             "count": 0,
             "forgotten": []
           }
+        },
+        {
+          "iteration": 6,
+          "tool": "calculate_yearly_projection",
+          "result": {
+            "currency": "USD",
+            "monthly_total": 15.99,
+            "yearly_projection": 191.88,
+            "active_subscription_count": 1,
+            "by_service": {
+              "Netflix": {
+                "monthly": 15.99,
+                "yearly": 191.88,
+                "plan_type": null
+              }
+            },
+            "spend_limit": 100.0,
+            "exceeds_spend_limit": false
+          }
         }
       ],
       "final_notifications": [
         {
           "service_name": "Netflix",
           "title": "Netflix payment failed",
-          "body": "Your Netflix payment of $15.99 USD failed today. Please update your payment method to avoid service interruption.",
+          "body": "Your Netflix payment of $15.99 USD failed today. Please update your payment method.",
           "priority": "high",
           "notification_type": "payment_failed",
-          "reasoning": "A Netflix payment failed today. This is a high-priority issue requiring immediate user attention to prevent service interruption."
+          "reasoning": "A recent payment for Netflix failed today, requiring immediate user attention to avoid service interruption."
         }
       ],
       "error": null
@@ -175,11 +199,148 @@
       "scenario": "S2",
       "user_id": "eval_agent_S2_0",
       "iteration_count": 7,
-      "duration_ms": 8342,
+      "duration_ms": 9120,
       "thoughts": [
         {
           "iteration": 7,
-          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Notion\",\n      \"title\": \"Notion free trial ends tomorrow!\",\n      \"body\": \"Your Notion free trial ends tomorrow, May 18, 2026. You will be charged $8.00 USD.\",\n      \"priority\": \"high\",\n      \"notification_type\": \"trial_ending\",\n      \"reasoning\": \"The user has a free trial for Notion ending in 1 day, which will result in an $8.00 USD charge. This is a high-urgency event requiring immediate attention.\"\n    }\n  ]\n}\n```"
+          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Notion\",\n      \"title\": \"Notion free trial ends soon\",\n      \"body\": \"Your Notion free trial ends tomorrow, 2026-06-20. You will be charged $8.00 USD.\",\n      \"priority\": \"high\",\n      \"notification_type\": \"trial_ending\",\n      \"reasoning\": \"Notion's free trial is ending in 1 day and will convert to a paid subscription. This is an urgent event requiring user awareness.\"\n    }\n  ]\n}\n```"
+        }
+      ],
+      "actions": [
+        {
+          "iteration": 1,
+          "tool": "get_notification_history",
+          "args": {
+            "days_back": 7
+          }
+        },
+        {
+          "iteration": 2,
+          "tool": "get_payment_failures",
+          "args": {
+            "days_back": 7
+          }
+        },
+        {
+          "iteration": 3,
+          "tool": "get_trial_endings",
+          "args": {
+            "days_ahead": 5
+          }
+        },
+        {
+          "iteration": 4,
+          "tool": "get_upcoming_renewals",
+          "args": {
+            "days_ahead": 7
+          }
+        },
+        {
+          "iteration": 5,
+          "tool": "detect_forgotten_subscriptions",
+          "args": {}
+        },
+        {
+          "iteration": 6,
+          "tool": "calculate_yearly_projection",
+          "args": {}
+        }
+      ],
+      "observations": [
+        {
+          "iteration": 1,
+          "tool": "get_notification_history",
+          "result": {
+            "count": 0,
+            "notifications": []
+          }
+        },
+        {
+          "iteration": 2,
+          "tool": "get_payment_failures",
+          "result": {
+            "count": 0,
+            "failures": []
+          }
+        },
+        {
+          "iteration": 3,
+          "tool": "get_trial_endings",
+          "result": {
+            "count": 1,
+            "trials": [
+              {
+                "service_name": "Notion",
+                "plan_type": null,
+                "trial_ends_on": "2026-06-20",
+                "days_until_charge": 1,
+                "amount_after_trial": 8.0,
+                "currency": "USD"
+              }
+            ]
+          }
+        },
+        {
+          "iteration": 4,
+          "tool": "get_upcoming_renewals",
+          "result": {
+            "count": 1,
+            "renewals": [
+              {
+                "service_name": "Notion",
+                "plan_type": null,
+                "amount": 8.0,
+                "currency": "USD",
+                "next_renewal_date": "2026-06-20",
+                "days_until_renewal": 1,
+                "payment_status": "trial"
+              }
+            ]
+          }
+        },
+        {
+          "iteration": 5,
+          "tool": "detect_forgotten_subscriptions",
+          "result": {
+            "count": 0,
+            "forgotten": []
+          }
+        },
+        {
+          "iteration": 6,
+          "tool": "calculate_yearly_projection",
+          "result": {
+            "currency": "USD",
+            "monthly_total": 0.0,
+            "yearly_projection": 0.0,
+            "active_subscription_count": 0,
+            "by_service": {},
+            "spend_limit": 100.0,
+            "exceeds_spend_limit": false
+          }
+        }
+      ],
+      "final_notifications": [
+        {
+          "service_name": "Notion",
+          "title": "Notion free trial ends soon",
+          "body": "Your Notion free trial ends tomorrow, 2026-06-20. You will be charged $8.00 USD.",
+          "priority": "high",
+          "notification_type": "trial_ending",
+          "reasoning": "Notion's free trial is ending in 1 day and will convert to a paid subscription. This is an urgent event requiring user awareness."
+        }
+      ],
+      "error": null
+    },
+    {
+      "scenario": "S3",
+      "user_id": "eval_agent_S3_0",
+      "iteration_count": 7,
+      "duration_ms": 7759,
+      "thoughts": [
+        {
+          "iteration": 7,
+          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Spotify\",\n      \"title\": \"Spotify renews tomorrow\",\n      \"body\": \"Spotify will renew on 2026-06-19 for $9.99 USD.\",\n      \"priority\": \"medium\",\n      \"notification_type\": \"renewal_reminder\",\n      \"reasoning\": \"Detected an upcoming renewal for Spotify within the next 24 hours.\"\n    }\n  ]\n}\n```"
         }
       ],
       "actions": [
@@ -215,136 +376,13 @@
           "iteration": 5,
           "tool": "detect_forgotten_subscriptions",
           "args": {
-            "min_wasted": 10,
-            "dormant_days": 60
+            "dormant_days": 60,
+            "min_wasted": 10
           }
         },
         {
           "iteration": 6,
-          "tool": "get_spending_trend",
-          "args": {
-            "months": 3
-          }
-        }
-      ],
-      "observations": [
-        {
-          "iteration": 1,
-          "tool": "get_notification_history",
-          "result": {
-            "count": 0,
-            "notifications": []
-          }
-        },
-        {
-          "iteration": 2,
-          "tool": "get_payment_failures",
-          "result": {
-            "count": 0,
-            "failures": []
-          }
-        },
-        {
-          "iteration": 3,
-          "tool": "get_trial_endings",
-          "result": {
-            "count": 1,
-            "trials": [
-              {
-                "service_name": "Notion",
-                "plan_type": null,
-                "trial_ends_on": "2026-05-19",
-                "days_until_charge": 1,
-                "amount_after_trial": 8.0,
-                "currency": "USD"
-              }
-            ]
-          }
-        },
-        {
-          "iteration": 4,
-          "tool": "get_upcoming_renewals",
-          "result": {
-            "count": 1,
-            "renewals": [
-              {
-                "service_name": "Notion",
-                "plan_type": null,
-                "amount": 8.0,
-                "currency": "USD",
-                "next_renewal_date": "2026-05-19",
-                "days_until_renewal": 1,
-                "payment_status": "trial"
-              }
-            ]
-          }
-        },
-        {
-          "iteration": 5,
-          "tool": "detect_forgotten_subscriptions",
-          "result": {
-            "count": 0,
-            "forgotten": []
-          }
-        },
-        {
-          "iteration": 6,
-          "tool": "get_spending_trend",
-          "result": {
-            "months_analyzed": 0,
-            "trend": "insufficient_data",
-            "delta_pct": 0.0,
-            "by_month": {}
-          }
-        }
-      ],
-      "final_notifications": [
-        {
-          "service_name": "Notion",
-          "title": "Notion free trial ends tomorrow!",
-          "body": "Your Notion free trial ends tomorrow, May 18, 2026. You will be charged $8.00 USD.",
-          "priority": "high",
-          "notification_type": "trial_ending",
-          "reasoning": "The user has a free trial for Notion ending in 1 day, which will result in an $8.00 USD charge. This is a high-urgency event requiring immediate attention."
-        }
-      ],
-      "error": null
-    },
-    {
-      "scenario": "S3",
-      "user_id": "eval_agent_S3_0",
-      "iteration_count": 6,
-      "duration_ms": 6526,
-      "thoughts": [
-        {
-          "iteration": 6,
-          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Spotify\",\n      \"title\": \"Spotify renews tomorrow\",\n      \"body\": \"Your Spotify subscription of $9.99 USD will renew on May 18, 2026. Make sure you still need it!\",\n      \"priority\": \"medium\",\n      \"notification_type\": \"renewal_reminder\",\n      \"reasoning\": \"Spotify subscription is renewing tomorrow, 2026-05-18, for $9.99 USD. This is a medium urgency reminder.\"\n    }\n  ]\n}\n```"
-        }
-      ],
-      "actions": [
-        {
-          "iteration": 1,
-          "tool": "get_notification_history",
-          "args": {}
-        },
-        {
-          "iteration": 2,
-          "tool": "get_payment_failures",
-          "args": {}
-        },
-        {
-          "iteration": 3,
-          "tool": "get_trial_endings",
-          "args": {}
-        },
-        {
-          "iteration": 4,
-          "tool": "get_upcoming_renewals",
-          "args": {}
-        },
-        {
-          "iteration": 5,
-          "tool": "detect_forgotten_subscriptions",
+          "tool": "calculate_yearly_projection",
           "args": {}
         }
       ],
@@ -384,7 +422,7 @@
                 "plan_type": null,
                 "amount": 9.99,
                 "currency": "USD",
-                "next_renewal_date": "2026-05-18",
+                "next_renewal_date": "2026-06-19",
                 "days_until_renewal": 0,
                 "payment_status": "active"
               }
@@ -398,16 +436,35 @@
             "count": 0,
             "forgotten": []
           }
+        },
+        {
+          "iteration": 6,
+          "tool": "calculate_yearly_projection",
+          "result": {
+            "currency": "USD",
+            "monthly_total": 9.99,
+            "yearly_projection": 119.88,
+            "active_subscription_count": 1,
+            "by_service": {
+              "Spotify": {
+                "monthly": 9.99,
+                "yearly": 119.88,
+                "plan_type": null
+              }
+            },
+            "spend_limit": 100.0,
+            "exceeds_spend_limit": false
+          }
         }
       ],
       "final_notifications": [
         {
           "service_name": "Spotify",
           "title": "Spotify renews tomorrow",
-          "body": "Your Spotify subscription of $9.99 USD will renew on May 18, 2026. Make sure you still need it!",
+          "body": "Spotify will renew on 2026-06-19 for $9.99 USD.",
           "priority": "medium",
           "notification_type": "renewal_reminder",
-          "reasoning": "Spotify subscription is renewing tomorrow, 2026-05-18, for $9.99 USD. This is a medium urgency reminder."
+          "reasoning": "Detected an upcoming renewal for Spotify within the next 24 hours."
         }
       ],
       "error": null
@@ -416,11 +473,11 @@
       "scenario": "S4",
       "user_id": "eval_agent_S4_0",
       "iteration_count": 7,
-      "duration_ms": 7809,
+      "duration_ms": 8743,
       "thoughts": [
         {
           "iteration": 7,
-          "text": "{\n  \"notifications\": [\n    {\n      \"service_name\": \"Disney+\",\n      \"title\": \"Forgotten Subscription Alert\",\n      \"body\": \"You've been paying $7.99/month for Disney+ but haven't used it in 95 days. You've wasted an estimated $23.97.\",\n      \"priority\": \"medium\",\n      \"notification_type\": \"forgotten_subscription\",\n      \"reasoning\": \"Detected an abandoned subscription (Disney+) with significant wasted money ($23.97 over 95 days) that the user is still paying for.\"\n    }\n  ]\n}"
+          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"Disney+\",\n      \"title\": \"Forgotten Disney+\",\n      \"body\": \"You haven't engaged with Disney+ in 95 days. You've wasted $23.97 since then.\",\n      \"priority\": \"medium\",\n      \"notification_type\": \"forgotten_subscription\",\n      \"reasoning\": \"Detected an abandoned subscription (Disney+) that the user has continued to pay for, resulting in wasted money.\"\n    }\n  ]\n}\n```"
         }
       ],
       "actions": [
@@ -459,10 +516,8 @@
         },
         {
           "iteration": 6,
-          "tool": "get_spending_trend",
-          "args": {
-            "months": 3
-          }
+          "tool": "calculate_yearly_projection",
+          "args": {}
         }
       ],
       "observations": [
@@ -518,31 +573,32 @@
         },
         {
           "iteration": 6,
-          "tool": "get_spending_trend",
+          "tool": "calculate_yearly_projection",
           "result": {
-            "months_analyzed": 3,
-            "trend": "flat",
-            "delta_pct": 0.0,
-            "recent_month": "2026-05",
-            "recent_total": 7.99,
-            "prior_month": "2026-04",
-            "prior_total": 7.99,
-            "by_month": {
-              "2026-05": 7.99,
-              "2026-04": 7.99,
-              "2026-03": 7.99
-            }
+            "currency": "USD",
+            "monthly_total": 7.99,
+            "yearly_projection": 95.88,
+            "active_subscription_count": 1,
+            "by_service": {
+              "Disney+": {
+                "monthly": 7.99,
+                "yearly": 95.88,
+                "plan_type": null
+              }
+            },
+            "spend_limit": 100.0,
+            "exceeds_spend_limit": false
           }
         }
       ],
       "final_notifications": [
         {
           "service_name": "Disney+",
-          "title": "Forgotten Subscription Alert",
-          "body": "You've been paying $7.99/month for Disney+ but haven't used it in 95 days. You've wasted an estimated $23.97.",
+          "title": "Forgotten Disney+",
+          "body": "You haven't engaged with Disney+ in 95 days. You've wasted $23.97 since then.",
           "priority": "medium",
           "notification_type": "forgotten_subscription",
-          "reasoning": "Detected an abandoned subscription (Disney+) with significant wasted money ($23.97 over 95 days) that the user is still paying for."
+          "reasoning": "Detected an abandoned subscription (Disney+) that the user has continued to pay for, resulting in wasted money."
         }
       ],
       "error": null
@@ -550,12 +606,12 @@
     {
       "scenario": "S5",
       "user_id": "eval_agent_S5_0",
-      "iteration_count": 8,
-      "duration_ms": 11709,
+      "iteration_count": 7,
+      "duration_ms": 7054,
       "thoughts": [
         {
-          "iteration": 8,
-          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"iCloud+\",\n      \"title\": \"iCloud+ renews May 24th\",\n      \"body\": \"Your iCloud+ plan will renew for $9.99 on May 24th. Manage your subscription if you wish to make changes.\",\n      \"priority\": \"medium\",\n      \"notification_type\": \"renewal_reminder\",\n      \"reasoning\": \"User has an upcoming renewal for iCloud+ in 6 days. This is a medium-priority reminder to prevent surprise charges.\"\n    },\n    {\n      \"service_name\": \"BillSense\",\n      \"title\": \"Yearly subscription cost: $1499.40\",\n      \"body\": \"Your total yearly projected spend across 6 active subscriptions is $1499.40. Review your subscriptions to save.\",\n      \"priority\": \"low\",\n      \"notification_type\": \"summary\",\n      \"reasoning\": \"Providing a summary of the user's total yearly subscription spending to keep them informed about their financial commitments.\"\n    }\n  ]\n}\n```"
+          "iteration": 7,
+          "text": "```json\n{\n  \"notifications\": [\n    {\n      \"service_name\": \"BillSense\",\n      \"title\": \"Spending exceeds your limit\",\n      \"body\": \"Your total monthly subscription spend is $124.95, which exceeds your set limit of $100.\",\n      \"priority\": \"low\",\n      \"notification_type\": \"spending_alert\",\n      \"reasoning\": \"User's current monthly subscription spend of $124.95 is greater than their configured spend limit of $100, triggering a spending alert.\"\n    }\n  ]\n}\n```"
         }
       ],
       "actions": [
@@ -590,20 +646,10 @@
         {
           "iteration": 5,
           "tool": "detect_forgotten_subscriptions",
-          "args": {
-            "min_wasted": 10,
-            "dormant_days": 60
-          }
+          "args": {}
         },
         {
           "iteration": 6,
-          "tool": "get_spending_trend",
-          "args": {
-            "months": 3
-          }
-        },
-        {
-          "iteration": 7,
           "tool": "calculate_yearly_projection",
           "args": {}
         }
@@ -637,18 +683,8 @@
           "iteration": 4,
           "tool": "get_upcoming_renewals",
           "result": {
-            "count": 1,
-            "renewals": [
-              {
-                "service_name": "iCloud+",
-                "plan_type": null,
-                "amount": 9.99,
-                "currency": "USD",
-                "next_renewal_date": "2026-05-24",
-                "days_until_renewal": 6,
-                "payment_status": "active"
-              }
-            ]
+            "count": 0,
+            "renewals": []
           }
         },
         {
@@ -661,16 +697,6 @@
         },
         {
           "iteration": 6,
-          "tool": "get_spending_trend",
-          "result": {
-            "months_analyzed": 0,
-            "trend": "insufficient_data",
-            "delta_pct": 0.0,
-            "by_month": {}
-          }
-        },
-        {
-          "iteration": 7,
           "tool": "calculate_yearly_projection",
           "result": {
             "currency": "USD",
@@ -678,19 +704,9 @@
             "yearly_projection": 1499.4,
             "active_subscription_count": 6,
             "by_service": {
-              "Adobe CC": {
-                "monthly": 54.99,
-                "yearly": 659.88,
-                "plan_type": null
-              },
-              "YouTube Pro": {
-                "monthly": 13.99,
-                "yearly": 167.88,
-                "plan_type": null
-              },
-              "Netflix": {
-                "monthly": 15.99,
-                "yearly": 191.88,
+              "iCloud+": {
+                "monthly": 9.99,
+                "yearly": 119.88,
                 "plan_type": null
               },
               "ChatGPT+": {
@@ -703,31 +719,35 @@
                 "yearly": 119.88,
                 "plan_type": null
               },
-              "iCloud+": {
-                "monthly": 9.99,
-                "yearly": 119.88,
+              "YouTube Pro": {
+                "monthly": 13.99,
+                "yearly": 167.88,
+                "plan_type": null
+              },
+              "Netflix": {
+                "monthly": 15.99,
+                "yearly": 191.88,
+                "plan_type": null
+              },
+              "Adobe CC": {
+                "monthly": 54.99,
+                "yearly": 659.88,
                 "plan_type": null
               }
-            }
+            },
+            "spend_limit": 100.0,
+            "exceeds_spend_limit": true
           }
         }
       ],
       "final_notifications": [
         {
-          "service_name": "iCloud+",
-          "title": "iCloud+ renews May 24th",
-          "body": "Your iCloud+ plan will renew for $9.99 on May 24th. Manage your subscription if you wish to make changes.",
-          "priority": "medium",
-          "notification_type": "renewal_reminder",
-          "reasoning": "User has an upcoming renewal for iCloud+ in 6 days. This is a medium-priority reminder to prevent surprise charges."
-        },
-        {
           "service_name": "BillSense",
-          "title": "Yearly subscription cost: $1499.40",
-          "body": "Your total yearly projected spend across 6 active subscriptions is $1499.40. Review your subscriptions to save.",
+          "title": "Spending exceeds your limit",
+          "body": "Your total monthly subscription spend is $124.95, which exceeds your set limit of $100.",
           "priority": "low",
-          "notification_type": "summary",
-          "reasoning": "Providing a summary of the user's total yearly subscription spending to keep them informed about their financial commitments."
+          "notification_type": "spending_alert",
+          "reasoning": "User's current monthly subscription spend of $124.95 is greater than their configured spend limit of $100, triggering a spending alert."
         }
       ],
       "error": null
@@ -739,68 +759,5 @@
     "Synthetic scenarios are deterministic. Real users have noisier data; results may not generalize.",
     "Reasoning-quality assessment is qualitative on 5 sampled traces.",
     "ReAct agent latency includes LLM provider RTT."
-  ],
-  "per_scenario_results": {
-    "S1_payment_failure": {
-      "expected_notification": "payment_failed",
-      "hits": 5,
-      "reps": 5,
-      "hit_rate": 1.0,
-      "agent_emissions_summary": "payment_failed \u00d7 5 (1 rep also emitted an extra `summary`)",
-      "verdict": "PASS"
-    },
-    "S2_trial_ending": {
-      "expected_notification": "trial_ending",
-      "hits": 5,
-      "reps": 5,
-      "hit_rate": 1.0,
-      "agent_emissions_summary": "trial_ending \u00d7 5",
-      "verdict": "PASS"
-    },
-    "S3_renewal_reminder": {
-      "expected_notification": "renewal_reminder",
-      "hits": 5,
-      "reps": 5,
-      "hit_rate": 1.0,
-      "agent_emissions_summary": "renewal_reminder \u00d7 5",
-      "verdict": "PASS"
-    },
-    "S4_forgotten_subscription": {
-      "expected_notification": "forgotten_subscription",
-      "hits": 5,
-      "reps": 5,
-      "hit_rate": 1.0,
-      "agent_emissions_summary": "forgotten_subscription \u00d7 5",
-      "verdict": "PASS"
-    },
-    "S5_spending_alert": {
-      "expected_notification": "spending_alert",
-      "hits": 0,
-      "reps": 5,
-      "hit_rate": 0.0,
-      "agent_emissions_summary": "renewal_reminder \u00d7 5 (1 rep also emitted `summary`)",
-      "verdict": "FAIL \u2014 see root_cause_analysis.S5"
-    }
-  },
-  "root_cause_analysis": {
-    "S5_spending_alert": "The agent's tool surface includes calculate_yearly_projection, which correctly returns monthly_total = $124.95 across 6 active subscriptions. However, the orchestrator's system prompt (functions/agent_orchestrator.py) contains no explicit rule about when monthly spend warrants a spending_alert notification. With imminent renewals also present in the multi-subscription scenario, the agent reasonably prioritises a renewal_reminder instead. This is a system-prompt gap, not a reasoning failure \u2014 a one-line addition to the prompt (\"if monthly_total > $X then emit spending_alert\") would likely resolve it. Left as future work to keep this evaluation focused on the agent as currently deployed.",
-    "false_positive_explanation": "All 7 false positives are summary-type co-emissions layered on top of the correct primary notification \u2014 NOT incorrect primary notification types. Breakdown: 5\u00d7 spending_alert scenario emitted renewal_reminder (the wrong primary type, counted as both FN for missed spending_alert and FP for wrong-type emission), 1\u00d7 S1 emitted an additional summary alongside the correct payment_failed, 1\u00d7 S5 emitted an additional summary. The strict exact-type-match scoring inflates the FP count under our oracle protocol; a softer scoring rubric (e.g., 'did the agent emit the expected type AT LEAST') would push precision higher."
-  },
-  "bugs_discovered_during_evaluation": [
-    {
-      "id": "BUG-001",
-      "severity": "Medium",
-      "description": "get_payment_failures used stale last_updated document timestamp instead of immutable event processed_at \u2014 produced incorrect 'days since failure' in notification copy.",
-      "status": "Fixed before this evaluation run",
-      "documented_at": "functions/AGENT_BUGFIX_LOG.md"
-    },
-    {
-      "id": "BUG-002",
-      "severity": "High",
-      "description": "5 hard-coded email_type constants in agent_tools.py used demo-seeder vocabulary that did not match the production extraction API's vocabulary. 4 of 5 notification categories were silently broken in production. Fixed by aligning agent constants to Extaction_host/app.py:EMAIL_TYPE_RULES. Required Cloud Function redeploy.",
-      "status": "Fixed in this evaluation cycle",
-      "documented_at": "functions/AGENT_BUGFIX_LOG.md"
-    }
-  ],
-  "paper_statement_draft": "We evaluate the ReAct agent (Gemini-based, deployed as a Firebase Cloud Function) against a deterministic rule-based oracle on 5 canonical subscription-notification scenarios \u00d7 5 repetitions (n = 25). With a corrected production-vocabulary data seed and per-call notification-history cleanup, the agent achieves F1 = 0.77 (precision = 0.74, recall = 0.80, coverage = 80%). The agent correctly handles 4 of 5 categories (payment_failure, trial_ending, renewal_reminder, forgotten_subscription) at 100% accuracy per category. The single remaining failure category is spending_alert: the agent has access to a tool that correctly computes total monthly spend, but the orchestrator's system prompt contains no explicit threshold rule for emitting a spending_alert \u2014 when imminent renewals are present, the agent reasonably emits a renewal_reminder instead. The evaluation also surfaced two real production bugs (BUG-001, BUG-002 in our agent bugfix log); both are now fixed and the agent's deployed behaviour matches the numbers reported here."
+  ]
 }

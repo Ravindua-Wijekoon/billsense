@@ -101,6 +101,12 @@ class SyncService {
 
     // HTML strip + entity decode; no-op for plain bodies.
     if (t.contains('<') && t.contains('>')) {
+      // Remove hidden elements first — preheader spans stuffed with invisible
+      // Unicode spacers (e.g. ͏ U+034F) waste BERT tokens before real content.
+      t = t.replaceAll(RegExp(
+        r'<[^>]+style="[^"]*display\s*:\s*none[^"]*"[^>]*>[\s\S]*?</[^>]+>',
+        caseSensitive: false,
+      ), ' ');
       t = t.replaceAll(RegExp(r'<style[^>]*>[\s\S]*?</style>', caseSensitive: false), ' ');
       t = t.replaceAll(RegExp(r'<script[^>]*>[\s\S]*?</script>', caseSensitive: false), ' ');
       t = t.replaceAll(RegExp(r'<!--[\s\S]*?-->'), ' ');
@@ -131,12 +137,26 @@ class SyncService {
       },
     );
 
-    // 2. Zero-width and exotic whitespace characters (often left by HTML→text).
-    t = t.replaceAll(RegExp(r'[​-‍﻿ ]'), ' ');
+    // Zero-width and invisible Unicode characters, including U+034F (Combining
+    // Grapheme Joiner) which Canva and other senders stuff into preheader spans
+    // to push text off-screen — without stripping, these fill BERT's 512-token
+    // window before the actual billing content, causing missed detections.
+    t = t.replaceAll('͏', ''); // U+034F Combining Grapheme Joiner
+    t = t.replaceAll(RegExp(r'[­͏ᅟᅠ឴឵​-‏‪-‮⁠-⁤⁪-⁯﻿￰-� ]'), '');
 
     // 3. URLs — tracking links with base64 params explode into [UNK] tokens.
     t = t.replaceAll(RegExp(r'https?://\S+', caseSensitive: false), '');
     t = t.replaceAll(RegExp(r'www\.\S+', caseSensitive: false), '');
+
+    // Normalize whitespace BEFORE the line-anchored stripping below. HTML→text
+    // conversion leaves stray spaces around newlines (e.g. ". \n \n You're"),
+    // which break the `\n`-anchored footer/reply/forwarded patterns — a footer
+    // like "You're receiving this email because…" would otherwise survive and
+    // mislead extraction (Canva → promotional_discount). Collapsing here gives
+    // those patterns the clean `\nKeyword` they expect.
+    t = t.replaceAll(RegExp(r'[ \t]+'), ' ');
+    t = t.replaceAll(RegExp(r' *\n *'), '\n');
+    t = t.replaceAll(RegExp(r'\n{3,}'), '\n\n');
 
     // Forwarded-header blocks; loops to peel nested Fwd: chains while keeping body.
     final fwdRegex = RegExp(
@@ -177,8 +197,8 @@ class SyncService {
         r'\nGet Outlook for\b|'
         r'\nCONFIDENTIALITY NOTICE\b|'
         r'\nThis (?:e-?mail|message) (?:and any attachments|is intended)\b|'
-        r"\nYou(?:'re| are) receiving this (?:email|message) because\b|"
-        r"\nIf you (?:no longer wish|don'?t want) to receive\b|"
+        r"\nYou(?:['’]re| are) receiving this (?:email|message) because\b|"
+        r"\nIf you (?:no longer wish|don['’]?t want) to receive\b|"
         r'\nTo unsubscribe\b|'
         r'\nUnsubscribe\b|'
         r'\nManage (?:your )?(?:email )?preferences\b|'
@@ -251,6 +271,11 @@ class SyncService {
     final total = messageIds.length;
     debugPrint('[Sync] Fetched $total email IDs (processing oldest → newest)');
 
+    // Load the set of email IDs already processed by any device so we skip
+    // them rather than re-extracting and creating duplicate Firestore docs.
+    final processedEmailIds = await _firestore.getProcessedEmailIds(userId);
+    debugPrint('[Sync] Already processed: ${processedEmailIds.length} emails');
+
     int processed = 0;
     int subscriptionsFound = 0;
     int apiErrors = 0;
@@ -284,6 +309,13 @@ class SyncService {
           // Extractor receives the sanitized version of this same shape.
           final modelInput = 'SUBJECT: $subject\n${preprocessEmailBody(body)}';
           final displaySubject = subject.isEmpty ? '(no subject)' : subject;
+
+          // Skip emails already processed by another device.
+          if (msg.id != null && processedEmailIds.contains(msg.id!)) {
+            processed++;
+            debugPrint('[Sync] [$processed/$total] Already processed: "$displaySubject" — skipping');
+            continue;
+          }
 
           processed++;
           debugPrint('[Sync] [$processed/$total] Classifying: "$displaySubject"');
@@ -487,6 +519,8 @@ class SyncService {
 
       messageIds = messageIds.reversed.toList();
 
+      final processedEmailIds = await _firestore.getProcessedEmailIds(userId);
+
       final headers2 = await account.authHeaders;
       final authClient2 = _AuthClient(headers2);
       final gmailApi2 = gmail.GmailApi(authClient2);
@@ -506,6 +540,8 @@ class SyncService {
           );
 
           for (final msg in messages) {
+            if (msg.id != null && processedEmailIds.contains(msg.id!)) continue;
+
             final subject =
                 _headerValue(msg.payload?.headers ?? [], 'Subject') ?? '';
             final body = _extractBody(msg.payload) ?? '';

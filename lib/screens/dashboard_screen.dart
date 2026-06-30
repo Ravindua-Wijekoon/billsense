@@ -50,13 +50,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Live Firestore listener — the dashboard updates automatically whenever
   /// subscriptions change (e.g. after a sync writes new data), so no manual
   /// pull-to-refresh is required.
+  /// Stable ordering for the subscription list: highest amount first, with
+  /// subscriptions that have no amount last. Ties are broken by service name
+  /// (case-insensitive) and finally docId, so positions never shuffle between
+  /// rebuilds or syncs (the Firestore stream order by `last_updated` is volatile).
+  static List<Subscription> _sortedByAmount(List<Subscription> subs) {
+    final sorted = [...subs];
+    sorted.sort((a, b) {
+      final av = a.amountDouble;
+      final bv = b.amountDouble;
+      if (av != bv) {
+        if (av == null) return 1; // a (no amount) sorts after b
+        if (bv == null) return -1; // b (no amount) sorts after a
+        return bv.compareTo(av); // higher amount first
+      }
+      final byName = a.serviceName.toLowerCase().compareTo(
+            b.serviceName.toLowerCase(),
+          );
+      if (byName != 0) return byName;
+      return a.docId.compareTo(b.docId);
+    });
+    return sorted;
+  }
+
   void _listen() {
     _subscription?.cancel();
     _subscription = _firestore.subscriptionsStream(widget.userId).listen(
       (subs) {
         if (!mounted) return;
         setState(() {
-          _subscriptions = subs;
+          _subscriptions = _sortedByAmount(subs);
           _error = null;
         });
       },

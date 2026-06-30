@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/firestore_service.dart';
 import 'audit_log_screen.dart';
 import 'pipeline_debug_screen.dart';
 
@@ -22,13 +23,98 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  final _firestore = FirestoreService();
   DateTime? _lastSynced;
   bool _syncing = false;
+  double? _spendLimit;
 
   @override
   void initState() {
     super.initState();
     _loadLastSynced();
+    _loadSpendLimit();
+  }
+
+  Future<void> _loadSpendLimit() async {
+    final uid = widget.userId;
+    if (uid == null) return;
+    final limit = await _firestore.getMonthlySpendLimit(uid);
+    if (mounted) setState(() => _spendLimit = limit);
+  }
+
+  Future<void> _editSpendLimit() async {
+    final uid = widget.userId;
+    if (uid == null) return;
+    final controller = TextEditingController(
+      text: _spendLimit != null ? _spendLimit!.toStringAsFixed(0) : '',
+    );
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Monthly spend limit',
+          style: GoogleFonts.spaceGrotesk(
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFF0F172A),
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Get an alert when your total monthly subscription spend goes '
+              'over this amount. Leave empty to turn it off.',
+              style: GoogleFonts.spaceGrotesk(
+                color: const Color(0xFF64748B),
+                height: 1.5,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                prefixText: '\$ ',
+                hintText: 'e.g. 100',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.spaceGrotesk(
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF64748B),
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              'Save',
+              style: GoogleFonts.spaceGrotesk(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    final text = controller.text.trim();
+    final parsed = text.isEmpty ? null : double.tryParse(text);
+    await _firestore.setMonthlySpendLimit(uid, parsed);
+    if (mounted) setState(() => _spendLimit = parsed);
   }
 
   Future<void> _loadLastSynced() async {
@@ -150,6 +236,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       label: 'Alert timing',
                       trailing: _TrailingText('Smart'),
                       onTap: () {},
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                _buildSection(
+                  title: 'BUDGET',
+                  tiles: [
+                    _SettingsTile(
+                      icon: Icons.account_balance_wallet_rounded,
+                      iconColor: const Color(0xFFD97706),
+                      label: 'Monthly spend limit',
+                      trailing: _TrailingText(
+                        _spendLimit != null
+                            ? '\$${_spendLimit!.toStringAsFixed(0)}'
+                            : 'Not set',
+                      ),
+                      onTap: widget.userId != null ? _editSpendLimit : () {},
                     ),
                   ],
                 ),

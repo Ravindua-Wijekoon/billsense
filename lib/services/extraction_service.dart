@@ -126,6 +126,10 @@ class ExtractionService {
     );
   }
 
+  // Local fallback for when the server returns no EMAIL_TYPE. MUST return the
+  // same snake_case vocabulary the server uses (see INSTANT_EMAIL_TYPES in
+  // functions/instant_notifications.py and agent_tools.py), so the instant
+  // notification layer and the in-app event UI handle both paths identically.
   String? _inferEmailType(
     String subject,
     String body,
@@ -135,43 +139,41 @@ class ExtractionService {
   ) {
     final text = '${subject.toLowerCase()} ${body.toLowerCase()}';
 
-    if (failureReason != null) { return 'PAYMENT_FAILED'; }
+    if (failureReason != null) { return 'payment_failure'; }
     if (text.contains('payment fail') ||
         text.contains('payment declined') ||
         text.contains('unable to charge') ||
-        text.contains('card declined')) { return 'PAYMENT_FAILED'; }
+        text.contains('card declined')) { return 'payment_failure'; }
 
     if ((oldPlan != null || newPlan != null) &&
         (text.contains('upgrade') ||
             text.contains('downgrade') ||
             text.contains('plan change') ||
-            text.contains('switched'))) { return 'PLAN_CHANGE'; }
+            text.contains('switched'))) { return 'plan_upgrade_downgrade'; }
 
     if (text.contains('trial') ||
         text.contains('free trial') ||
-        text.contains('trial period')) { return 'TRIAL_STARTED'; }
+        text.contains('trial period')) { return 'free_trial_ending'; }
 
     if (text.contains('cancel') ||
         text.contains('cancelled') ||
         text.contains('cancellation') ||
-        text.contains('unsubscribe')) { return 'CANCELLATION'; }
+        text.contains('unsubscribe')) { return 'cancellation_confirmation'; }
 
     if (text.contains('renew') ||
         text.contains('renewal') ||
         text.contains('auto-renew') ||
-        text.contains('will be charged')) { return 'RENEWAL'; }
+        text.contains('will be charged')) { return 'renewal_reminder'; }
 
     if (text.contains('receipt') ||
         text.contains('invoice') ||
         text.contains('payment confirm') ||
         text.contains('successfully charged') ||
-        text.contains('thank you for your payment')) { return 'PAYMENT_CONFIRMED'; }
+        text.contains('thank you for your payment')) { return 'billing_confirmation'; }
 
-    if (text.contains('subscription') || text.contains('billing')) {
-      return 'SUBSCRIPTION_GENERAL';
-    }
-
-    return 'GENERAL';
+    // Passed the on-device subscription classifier and has a service name, so
+    // the truthful default is "a subscription was detected".
+    return 'subscription_confirmation';
   }
 
   String? _inferPaymentStatus(
@@ -180,14 +182,14 @@ class ExtractionService {
     String subject,
   ) {
     switch (emailType) {
-      case 'PAYMENT_FAILED':
+      case 'payment_failure':
         return 'failed';
-      case 'TRIAL_STARTED':
+      case 'free_trial_ending':
         return 'trial';
-      case 'PAYMENT_CONFIRMED':
+      case 'billing_confirmation':
         return 'success';
-      case 'RENEWAL':
-      case 'SUBSCRIPTION_GENERAL':
+      case 'renewal_reminder':
+      case 'subscription_confirmation':
         final text = '${subject.toLowerCase()} ${body.toLowerCase()}';
         if (text.contains('fail') || text.contains('declined')) {
           return 'failed';
@@ -196,7 +198,7 @@ class ExtractionService {
           return 'success';
         }
         return 'pending';
-      case 'CANCELLATION':
+      case 'cancellation_confirmation':
         return 'cancelled';
       default:
         return null;

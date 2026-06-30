@@ -285,12 +285,31 @@ def calculate_yearly_projection(user_id: str) -> dict:
             }
             monthly_total += monthly
 
+        # User-configured monthly spend limit, set in the app's Settings screen
+        # and stored on the users/{uid} doc as `monthly_spend_limit`. When the
+        # user has not set one (None / <=0), we surface spend_limit=None and the
+        # agent must NOT emit a spending alert — no limit means no opt-in.
+        spend_limit = None
+        try:
+            user_doc = _get_db().collection("users").document(user_id).get()
+            if user_doc.exists:
+                raw_limit = (user_doc.to_dict() or {}).get("monthly_spend_limit")
+                if raw_limit is not None:
+                    parsed_limit = _parse_amount(raw_limit)
+                    spend_limit = parsed_limit if parsed_limit > 0 else None
+        except Exception:
+            spend_limit = None
+
         return {
             "currency": currency or "USD",
             "monthly_total": round(monthly_total, 2),
             "yearly_projection": round(monthly_total * 12, 2),
             "active_subscription_count": len(by_service),
             "by_service": by_service,
+            "spend_limit": spend_limit,
+            "exceeds_spend_limit": (
+                spend_limit is not None and monthly_total > spend_limit
+            ),
         }
     except Exception as e:
         return {"error": f"calculate_yearly_projection failed: {e}"}

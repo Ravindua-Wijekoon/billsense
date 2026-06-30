@@ -129,7 +129,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _unreadSub = FirebaseFirestore.instance
         .collection('notifications')
         .where('user_id', isEqualTo: userId)
-        .where('status', isEqualTo: 'pending')
+        // Show every alert the user hasn't read, regardless of push-delivery
+        // status. The server uses 'status' for delivery too ('pending' →
+        // 'sent'/'failed_to_push'), but none of that should hide an alert —
+        // only 'read' moves it to "Earlier". (On iOS push always fails, yet the
+        // alert must still appear here.) A Firestore inequality filter requires
+        // the first orderBy to be on that field, so we order by status then
+        // created_at and re-sort by recency client-side in _onUnreadSnapshot.
+        .where('status', isNotEqualTo: 'read')
+        .orderBy('status')
         .orderBy('created_at', descending: true)
         .snapshots()
         .listen(_onUnreadSnapshot, onError: (Object e) {
@@ -151,7 +159,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         ..clear()
         ..addAll(snap.docs
             .map(AppNotification.fromFirestore)
-            .where((n) => !readIds.contains(n.id)));
+            .where((n) => !readIds.contains(n.id)))
+        // Query is ordered by status first (required by the inequality filter),
+        // so re-sort by recency for display: newest alert on top.
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       _unreadLoaded = true;
       _error = null;
     });
@@ -413,32 +424,55 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 }
 
-class _MarkAllReadButton extends StatelessWidget {
+class _MarkAllReadButton extends StatefulWidget {
   const _MarkAllReadButton({required this.userId, this.onDone});
   final String userId;
   final Future<void> Function()? onDone;
 
-  Future<void> _markAll(BuildContext context) async {
-    final snap = await FirebaseFirestore.instance
-        .collection('notifications')
-        .where('user_id', isEqualTo: userId)
-        .where('status', isEqualTo: 'pending')
-        .get();
+  @override
+  State<_MarkAllReadButton> createState() => _MarkAllReadButtonState();
+}
 
-    final batch = FirebaseFirestore.instance.batch();
-    for (final doc in snap.docs) {
-      batch.update(doc.reference, {'status': 'read'});
+class _MarkAllReadButtonState extends State<_MarkAllReadButton> {
+  bool _loading = false;
+
+  Future<void> _markAll() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      // Use whereIn instead of isNotEqualTo to avoid requiring a separate
+      // composite index (the != operator needs its own index distinct from
+      // the one the unread stream uses).
+      final snap = await FirebaseFirestore.instance
+          .collection('notifications')
+          .where('user_id', isEqualTo: widget.userId)
+          .where('status', whereIn: ['pending', 'sent', 'failed_to_push'])
+          .get();
+
+      if (snap.docs.isNotEmpty) {
+        final batch = FirebaseFirestore.instance.batch();
+        for (final doc in snap.docs) {
+          batch.update(doc.reference, {'status': 'read'});
+        }
+        await batch.commit();
+      }
+
+      await widget.onDone?.call();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to mark all read: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    await batch.commit();
-    await onDone?.call();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Mirror the dashboard header's "Sync" pill so header actions stay
-    // consistent and legible on the dark gradient.
     return Pressable(
-      onTap: () => _markAll(context),
+      onTap: _loading ? null : () { _markAll(); },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
@@ -449,7 +483,16 @@ class _MarkAllReadButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.done_all_rounded, color: Colors.white, size: 14),
+            _loading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.done_all_rounded, color: Colors.white, size: 14),
             const SizedBox(width: 5),
             Text(
               'Mark all read',

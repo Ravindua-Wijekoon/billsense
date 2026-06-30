@@ -493,22 +493,29 @@ class _SubscriptionDetailScreenState extends State<SubscriptionDetailScreen> {
   }
 }
 
+// Matches the canonical server email_type vocabulary (snake_case), uppercased
+// for the switch. The same values are produced by the local fallback in
+// ExtractionService._inferEmailType so both paths render consistently.
 String _prettyType(String type) {
   switch (type.toUpperCase()) {
-    case 'PAYMENT_FAILED':
+    case 'PAYMENT_FAILURE':
       return 'Payment failed';
-    case 'PAYMENT_CONFIRMED':
+    case 'BILLING_CONFIRMATION':
       return 'Payment confirmed';
-    case 'RENEWAL':
+    case 'RENEWAL_REMINDER':
       return 'Renewal';
-    case 'TRIAL_STARTED':
-      return 'Trial started';
-    case 'CANCELLATION':
+    case 'FREE_TRIAL_ENDING':
+      return 'Trial ending';
+    case 'CANCELLATION_CONFIRMATION':
       return 'Cancelled';
-    case 'PLAN_CHANGE':
+    case 'PLAN_UPGRADE_DOWNGRADE':
       return 'Plan changed';
-    case 'SUBSCRIPTION_GENERAL':
-      return 'Subscription email';
+    case 'PAYMENT_METHOD_UPDATE':
+      return 'Payment method updated';
+    case 'REFUND_CONFIRMATION':
+      return 'Refund processed';
+    case 'SUBSCRIPTION_CONFIRMATION':
+      return 'Subscription confirmed';
     default:
       return type;
   }
@@ -662,18 +669,21 @@ class _EventTile extends StatelessWidget {
 
   IconData _iconFor(String? type) {
     switch (type?.toUpperCase()) {
-      case 'PAYMENT_FAILED':
+      case 'PAYMENT_FAILURE':
         return Icons.warning_amber_rounded;
-      case 'PAYMENT_CONFIRMED':
+      case 'BILLING_CONFIRMATION':
+      case 'REFUND_CONFIRMATION':
         return Icons.check_circle_rounded;
-      case 'RENEWAL':
+      case 'RENEWAL_REMINDER':
         return Icons.autorenew_rounded;
-      case 'TRIAL_STARTED':
+      case 'FREE_TRIAL_ENDING':
         return Icons.science_outlined;
-      case 'CANCELLATION':
+      case 'CANCELLATION_CONFIRMATION':
         return Icons.cancel_outlined;
-      case 'PLAN_CHANGE':
+      case 'PLAN_UPGRADE_DOWNGRADE':
         return Icons.swap_horiz_rounded;
+      case 'PAYMENT_METHOD_UPDATE':
+        return Icons.credit_card_rounded;
       default:
         return Icons.mail_outline_rounded;
     }
@@ -681,11 +691,12 @@ class _EventTile extends StatelessWidget {
 
   (Color, Color) _iconColors(String? type) {
     switch (type?.toUpperCase()) {
-      case 'PAYMENT_FAILED':
+      case 'PAYMENT_FAILURE':
         return (const Color(0xFFFEE2E2), _danger);
-      case 'PAYMENT_CONFIRMED':
+      case 'BILLING_CONFIRMATION':
+      case 'REFUND_CONFIRMATION':
         return (const Color(0xFFDCFCE7), const Color(0xFF166534));
-      case 'CANCELLATION':
+      case 'CANCELLATION_CONFIRMATION':
         return (const Color(0xFFF1F5F9), _slate);
       default:
         return (const Color(0xFFEFF6FF), _primary);

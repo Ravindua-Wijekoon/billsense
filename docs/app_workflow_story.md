@@ -1,241 +1,250 @@
 # BillSense — Complete A-Z Workflow Story
 
+> A narrative walkthrough of the entire system, from cold launch to AI alerts.
+> Kept in sync with the code in `lib/` (Flutter app) and `functions/` (Python Cloud Functions).
+
+---
+
 ## Chapter 1 — The App Starts
 
-You launch BillSense on your phone. The OS hands control to main.dart's main() function. Before anything else, three things are initialized in sequence:
+You launch BillSense. The OS calls `main()` in [lib/main.dart](../lib/main.dart). Before the first screen appears, the app initializes, in order:
 
-- Firebase (Firebase.initializeApp) — connects to Firestore, Auth, and Messaging
-- WorkManager — registers the background sync task so the OS knows to wake the app every 15 minutes even when closed
-- Local Notifications — sets up iOS local notification permissions
+1. **Native splash preserved** — the OS splash is held on screen (`FlutterNativeSplash.preserve`) so it doesn't flash by, then handed off to a responsive Flutter splash that scales the logo to the device.
+2. **Runtime config** — `dotenv.load('.env')` loads optional config such as `EXTRACTION_API_URL`. Non-fatal if missing; services fall back to built-in defaults.
+3. **Firebase** (`Firebase.initializeApp`) — connects Firestore, Auth, and Messaging.
+4. **WorkManager** (`Workmanager().initialize`) — registers the background-sync entry point so the OS can wake the app even when it's closed.
+5. **Local Notifications** (`NotificationService.initialize`) — sets up Android/iOS local-notification channels and permissions.
 
-Only after all three succeed does the first screen appear.
+Only then does `runApp(BillSenseApp(...))` paint the first screen.
 
 ## Chapter 2 — The Welcome Screen
 
-You land on the WelcomeScreen (in main.dart). It is a hero screen with animated feature highlights (encryption, AI detection, renewal alerts). Before you even see the "Continue with Google" button, the app silently tries _attemptSilentSignIn() in the background.
+You land on `WelcomeScreen`. While the splash is still up, it silently calls `GmailService.signInSilently()` (`GoogleSignIn.signInSilently()`).
 
-This is a returning user check. It calls GoogleSignIn.signInSilently(). If you have signed in before and the session is still valid, it restores your credentials without any dialog, and you skip straight to Chapter 4.
-
-If this is your first time (or the session expired), the sign-in attempt fails silently, and the "Continue with Google" button becomes active.
+- **Returning user** — if a valid session is restored, you skip straight into the app (Chapter 5).
+- **First time / expired** — the silent attempt fails quietly, the splash drops, and the hero screen with the **"Continue with Google"** button is revealed.
 
 ## Chapter 3 — Google OAuth Sign-In
 
-You tap "Continue with Google." The GmailService.signIn() method runs:
+You tap "Continue with Google." `GmailService.signIn()` runs:
 
-1. Opens the Google Sign-In dialog requesting scope gmail.readonly
-2. Google returns an OAuth token
-3. That token is exchanged for a GoogleAuthCredential
-4. FirebaseAuth.signInWithCredential() creates/restores your Firebase user account
-5. AuditLogService.log() writes a user.signed_in event to the audit_logs Firestore collection — your email, timestamp, platform, and app version are recorded
+1. Opens the Google Sign-In dialog requesting scope **`gmail.readonly`** (with a configured `serverClientId`).
+2. Explicitly re-requests the Gmail scope (`requestScopes`) to avoid platform quirks.
+3. Exchanges the Google token for a `GoogleAuthCredential` and calls `FirebaseAuth.signInWithCredential()` so Firestore security rules see `request.auth`. (Best-effort — Gmail access still works even if this step fails.)
 
-You are now authenticated with both Google (for Gmail) and Firebase (for data storage).
+**The canonical user key is the Google account id (`account.id`)** — *not* the Firebase uid. It's stable across devices and available immediately after sign-in, so every Firestore document is keyed on it consistently.
+
+Then, still in `_goToInbox()`:
+
+- `AuditLogService.log(signIn)` writes a `user.signed_in` event to `audit_logs`.
+- **`registerBackgroundSync(accountId)`** is called *here, at sign-in* — WorkManager now has your user id and will run background sync every 15 minutes.
+- `FirestoreService.hasCompletedOnboarding(accountId)` decides whether you go to onboarding or straight to the main shell.
 
 ## Chapter 4 — Onboarding (First-Time Only)
 
-The app checks FirestoreService.hasCompletedOnboarding(userId). If false, you are routed to OnboardingScreen.
+If onboarding isn't complete, you're routed to `OnboardingScreen` — three pages:
 
-**Page 1 — What Is BillSense:** Explains that the app reads your Gmail inbox to detect subscription billing emails and tracks renewals, failed payments, and forgotten subscriptions.
+**Page 1 — What Is BillSense:** Explains it reads your Gmail to detect subscription billing emails and track renewals, failed payments, and forgotten subscriptions.
 
-**Page 2 — Privacy Guarantee:** Explains that PII (names, email addresses, phone numbers, card numbers) is stripped from emails before any text leaves your device. The raw email content never hits any external server — only sanitized, anonymized text does.
+**Page 2 — Privacy Guarantee:** Explains that PII is stripped on-device before any text leaves the phone; raw email content never hits an external server.
 
-**Page 3 — Terms & Conditions:** You must scroll all the way to the bottom to unlock the "Accept" button. This is deliberate — the scroll position is tracked via a ScrollController, and the button only becomes tappable once you have scrolled within 40px of the bottom of the terms text.
+**Page 3 — Terms & Conditions:** You must scroll within 40px of the bottom (tracked via a `ScrollController`) before the "Accept" button unlocks.
 
-When you tap Accept:
+On Accept (`_acceptTerms`):
 
-- A users/{uid} document is created in Firestore with your email, display name, onboarding_completed: true, terms_accepted: true, and the timestamp
-- A welcome notification is written to the notifications collection
-- registerBackgroundSync(userId) is called — WorkManager now has your user ID and will call silentSync() every 15 minutes regardless of whether the app is open
-- You navigate to the main app shell
+- A **`users/{accountId}`** doc is created/merged with `uid`, `email`, `display_name`, `photo_url`, `registered_at`, `terms_accepted: true`, `onboarding_completed: true`.
+- A **welcome notification** is written to the `notifications` collection.
+- `AuditLogService` logs `termsAccepted` (terms_version v1.0) and `onboardingCompleted`.
+- You navigate to `MainShell`.
 
 ## Chapter 5 — The Main App Shell Loads
 
-MainShell is the persistent scaffold that lives for the rest of your session. Its initState() does four things immediately:
+`MainShell` is the persistent scaffold for the rest of your session. Its `initState()`:
 
-1. **Registers your FCM token** — FcmTokenService.registerToken() requests push notification permission, fetches your device FCM token, and writes it to users/{userId}/fcm_token in Firestore. The Python AI agent uses this token to send push notifications.
+1. **Registers navigation callbacks** (`onSwitchTab`, `onPushSubscriptionDetail` in [app_keys.dart](../lib/app_keys.dart)) so services can drive tab switches and route pushes without a circular import back to `main.dart`.
+2. **Registers your FCM token** — `FcmTokenService.registerToken()` requests push permission, fetches the device FCM token, and writes it to the `fcm_token` field on `users/{accountId}`. It also starts an `onTokenRefresh` listener. (Safe-fails on iOS Simulator / no-APNs — see Chapter 9.)
+3. **Starts the in-app banner listener** — `NotificationBannerService.startListening()` opens a real-time Firestore listener (Chapter 9).
+4. **Registers an `AppLifecycleListener`** — every time the app returns to the foreground (`onResume`), a silent sync runs.
+5. **Starts a 15-minute `Timer.periodic`** — runs a silent sync while the app is open.
+6. **Schedules the first sync** — after a 10-second delay (to let the UI settle), the first silent sync fires.
 
-2. **Starts the notification banner listener** — NotificationBannerService.startListening() opens a real-time Firestore listener on the notifications collection, filtered to docs created in the last 60 seconds. Any new notification that appears immediately surfaces as a floating banner on screen.
-
-3. **Sets up the 15-minute auto-sync timer** — even while the app is open, a Timer.periodic ensures sync runs regularly.
-
-4. **Schedules the first sync** — after a 10-second delay (to let the UI fully settle), the first sync pipeline kicks off.
-
-The bottom navigation bar shows 4 tabs: Dashboard, Inbox, Alerts, and Settings.
+The bottom navigation bar has 4 tabs: **Dashboard, Inbox, Alerts, Profile**. (The Alerts icon carries an unread badge.)
 
 ## Chapter 6 — The Sync Pipeline (The Heart of the App)
 
-Sync is triggered by: the 10-second startup timer, the 15-minute periodic timer, the user tapping "Sync Now", or the OS waking the app in the background. All roads lead to SyncService.
+There are **two ways the pipeline runs**, sharing the same `SyncService` logic:
 
-### Stage 1 — Initialize Models (5–10 seconds)
+| Mode | Method | Trigger | UI |
+|---|---|---|---|
+| **Silent / incremental** | `silentSync()` → `Future<SilentSyncResult>` | 10s startup, 15-min timer, app resume, background WorkManager, "Sync Now" buttons | None (snackbar on completion) |
+| **Full re-sync (streaming)** | `sync()` → `Stream<SyncProgress>` | Dashboard **"Full re-sync"** button (`SyncScreen`, `fullSync: true`) | Live per-email progress log |
 
-Before touching Gmail, three ML assets are loaded from the app bundle into memory:
+Both run the same stages below. Constants: up to **100** emails per sync (`_maxEmails`), fetched/processed in **chunks of 5** (`_chunkSize`).
 
-- assets/models/subscription_classifier.onnx — the binary email classifier
-- assets/models/ner_sanitizer/ner_sanitization_model.onnx — the NER model for PII masking
-- assets/tokenizer.json and assets/models/ner_sanitizer/vocab.txt — BERT vocabularies
+### Stage 1 — Initialize Models
 
-ClassificationService.initialize(), NerSanitizationService.load(), and TokenizerService.load() run. The UI shows "Initialising classifier…"
+Two on-device ML assets are loaded in parallel (`ClassificationService.initialize()` + `SanitizationService.load()`):
 
-### Stage 2 — Fetch Gmail Email IDs (2–5 seconds)
+- `assets/models/subscription_classifier.onnx` — DistilBERT INT8 email classifier (~64 MB)
+- `assets/models/ner_sanitizer/ner_sanitization_model.onnx` — DistilBERT INT8 NER model for PII masking (~63 MB)
+- `assets/tokenizer.json` — the classifier's WordPiece vocab (bert-base-uncased)
+- `assets/models/ner_sanitizer/vocab.txt` — the NER model's WordPiece vocab
 
-SyncService calls the Gmail API to list up to 100 message IDs from your INBOX. On incremental syncs it only fetches emails newer than the last_sync_timestamp stored in SharedPreferences. On the very first sync it fetches the 100 most recent regardless of date. The UI shows "Fetching emails…"
+> The `.onnx` files are gitignored (GitHub blocks >100 MB); see [assets/models/README.md](../assets/models/README.md) for how to drop them in.
 
-### Stage 3 — Download Email Bodies (3–10 seconds, batched in groups of 5)
+### Stage 2 — Fetch Gmail Email IDs
 
-For each chunk of 5 message IDs, the Gmail API downloads the full message. For each email:
+`SyncService` lists up to 100 message IDs from `INBOX`.
 
-- The Subject header is extracted
-- The body is traversed recursively through all MIME parts
-- Base64-URL encoded content is decoded
-- Subject and body are combined: "SUBJECT: {subject}\n{body}"
+- **Incremental:** queries Gmail with `q=after:{epoch}`, where the epoch comes from `last_sync_timestamp` in `SharedPreferences`.
+- **Full re-sync:** no date filter — the 100 most recent regardless of date.
 
-You now have the raw text of each email in memory.
+The IDs are **reversed to oldest→newest** so repeated Firestore upserts converge on the latest state.
 
-### Stage 4 — Classification (0.5–1 second per email)
+### Stage 3 — Skip Already-Processed Emails (Cross-Device Dedup)
 
-For each email, ClassificationService.isSubscription() runs:
+Before processing, `FirestoreService.getProcessedEmailIds(userId)` reads every `raw_email_id` already stored in `subscription_events`. Any Gmail message already handled — **by this or any other device** — is skipped, so re-syncs never create duplicate records.
 
-1. The combined text is tokenized using BERT WordPiece from TokenizerService — split into subwords, [CLS] and [SEP] tokens added, padded/truncated to exactly 256 tokens with an attention mask.
+### Stage 4 — Download & Clean Email Bodies
 
-2. The ONNX DistilBERT classifier runs inference. It outputs logits for 2 classes: [non_subscription_score, subscription_score].
+For each chunk of 5 IDs, the full message is downloaded. For each email:
 
-3. Softmax converts logits to probabilities. If P(subscription) > P(non_subscription), the email proceeds. Otherwise it is silently skipped.
+- The `Subject` header is extracted.
+- The body is found recursively through MIME parts (`text/plain` preferred, `text/html` fallback), Base64-URL decoded.
+- The body is **cleaned** by `preprocessEmailBody()` (`SyncService._cleanBody`) — this matches the `body_sanitized` shape the extraction model was trained on. It strips HTML/`<style>`/`<script>`/comments, decodes HTML entities and quoted-printable artifacts, removes zero-width / invisible Unicode (e.g. U+034F spacers that senders stuff into preheaders to waste BERT tokens), drops URLs, and peels off forwarded headers, quoted replies, signatures, and unsubscribe/footer boilerplate.
+- Combined model input: **`"SUBJECT: {subject}\n{cleanedBody}"`**.
 
-Most emails — newsletters, personal emails, promotions — are discarded here. Only billing-related subscription emails survive.
+### Stage 5 — Classification
 
-### Stage 5 — Sanitization (0.5 seconds per surviving email)
+`ClassificationService.isSubscription()`:
 
-Before any text leaves the device, SanitizationService runs a two-stage PII scrubbing process:
+1. **Tokenize** the cleaned model input with `TokenizerService` (new to tokenization? see [Appendix A](#appendix-a--what-is-tokenization-plain-english); exact algorithm in [Appendix B](#appendix-b--tokenization-preprocessing)) → `input_ids` + `attention_mask`, fixed at **256 tokens**.
+2. Run the ONNX DistilBERT classifier → logits for 2 classes `[non_subscription, subscription]`.
+3. The email proceeds iff `logit_subscription > logit_non_subscription`. (The detailed debug path also computes softmax confidence, but the gate is a direct logit comparison.)
 
-**Stage 5a — Regex Masking:** Regular expressions scan the text and replace:
+Most emails — newsletters, personal mail, promotions — are discarded here.
 
-- Email addresses → [EMAIL]
-- URLs → [URL]
-- Full 16-digit card numbers → [CARD]
-- Partial card references ("ending in XXXX", "last 4 digits XXXX") → [CARD_LAST4]
-- Phone numbers (international formats) → [PHONE]
-- UK postcodes (e.g. SW1A 1AA) → [POSTCODE]
-- US ZIP codes (e.g. 90210) → [POSTCODE]
+### Stage 6 — Sanitization (Two-Layer PII Scrubbing)
 
-**Stage 5b — NER Model Masking:** The already-regex-cleaned text goes into NerSanitizationService.sanitize():
+Before any text leaves the device, `SanitizationService.sanitize()` runs:
 
-1. Text is tokenized using the NER model's own vocab (vocab.txt, DistilBERT WordPiece)
-2. The ONNX INT8 quantized NER model runs inference, producing logits of shape [1, 256, 11] — one label probability per token per class
-3. Argmax gives the predicted label for each token: O, B-PERSON, I-PERSON, B-EMAIL, I-EMAIL, B-PHONE, B-CARD, B-ADDRESS, etc.
-4. BIO entity spans are reconstructed using character-level offset mapping — consecutive B-X and I-X tokens are grouped into a single entity span
-5. Entity spans are replaced: PERSON → [NAME], EMAIL → [EMAIL], PHONE → [PHONE], CARD → [CARD], ADDRESS → [ADDRESS]
-6. Replacements are applied end-to-start to preserve character offsets
+**6a — Regex masking:** email addresses → `[EMAIL]`, URLs → `[URL]`, 16-digit cards → `[CARD]`, partial-card refs ("ending in 1234") → `[CARD_LAST4]`, phone numbers → `[PHONE]`, UK postcodes & US ZIPs → `[POSTCODE]`.
 
-A real email that said "Hi John, your Netflix Premium payment of $15.49 was charged to Mastercard ending 4242 at 123 Main St" now reads "Hi [NAME], your Netflix Premium payment of $15.49 was charged to [CARD_LAST4] at [ADDRESS]."
+**6b — NER model masking:** the regex-cleaned text is tokenized the same way (same `TokenizerService`, but loading the NER model's own `vocab.txt` — see [Appendix B](#appendix-b--tokenization-preprocessing)), keeping the **character offset mapping** per token. It goes through the ONNX INT8 NER model, which emits per-token logits of shape `[1, 256, 11]` over 11 BIO labels (`O`, `B/I-PERSON`, `B/I-EMAIL`, `B/I-PHONE`, `B/I-CARD`, `B/I-ADDRESS`). Argmax → per-token label; BIO spans are reconstructed from the offset mapping, then replaced **end-to-start** (to keep offsets valid): `PERSON→[NAME]`, `EMAIL→[EMAIL]`, `PHONE→[PHONE]`, `CARD→[CARD]`, `ADDRESS→[ADDRESS]`.
 
-The service name, amount, currency, and renewal date — the fields the app actually needs — are preserved. Everything else is stripped.
+> "Hi John, your Netflix payment of $15.49 was charged to Mastercard ending 4242 at 123 Main St" becomes "Hi [NAME], your Netflix payment of $15.49 was charged to [CARD_LAST4] at [ADDRESS]." The service name, amount, currency, and dates — the fields the app needs — are preserved.
 
-The NER model was fine-tuned from dslim/distilbert-NER on 1,280 subscription emails (augmented to include realistic PII patterns), achieving overall F1 = 0.97 on a held-out test set. It was exported to ONNX INT8 format (63 MB, 75% size reduction from FP32) with no measurable accuracy loss.
+### Stage 7 — Field Extraction (Cloud Run BERT Service)
 
-### Stage 6 — Field Extraction (2–3 seconds per surviving email)
+`ExtractionService.extract()` POSTs the **sanitized** text to **`{EXTRACTION_API_URL}/extract`** — a fine-tuned BERT extraction service on **Google Cloud Run** (default `https://billsense-extraction-…run.app`, overridable via `.env`). A 30-second timeout absorbs Cloud Run cold starts (~7–10 s).
 
-ExtractionService.extract() makes an HTTP POST to http://127.0.0.1:8001/extract with the sanitized text as JSON. This is a locally-running Python server (the spaCy NER extraction API). It responds with structured fields:
+It returns structured fields, preferring normalized variants:
 
-- SERVICE_NAME — e.g., "Netflix"
-- PLAN_TYPE — e.g., "Premium"
-- AMOUNT — e.g., "15.49"
-- CURRENCY — e.g., "USD"
-- RENEWAL_DATE — e.g., "2024-06-15"
-- EMAIL_TYPE — e.g., "RENEWAL", "PAYMENT_FAILED", "PLAN_CHANGE", "TRIAL_STARTED", "CANCELLATION"
-- PAYMENT_STATUS — e.g., "success", "failed", "pending", "trial", "cancelled"
-- Optional: FAILURE_REASON, OLD_PLAN, NEW_PLAN, LAST_ACCESS_DATE
+- `SERVICE_NAME`, `PLAN_TYPE` (and `OLD_PLAN` / `NEW_PLAN` for plan changes)
+- `AMOUNT_normalized` (a number) / `CURRENCY_normalized` / `RENEWAL_DATE_normalized` / `LAST_ACCESS_DATE_normalized`
+- `EMAIL_TYPE`, `PAYMENT_STATUS`, optional `FAILURE_REASON`
 
-If the extraction API is completely unreachable, an ApiUnavailableException is thrown and the email is skipped — no local fallback exists for API unavailability. However, if the API responds successfully but omits EMAIL_TYPE or PAYMENT_STATUS, a local inference layer fills in the missing fields by analyzing the subject line and sanitized text for keywords such as "declined", "trial", "cancel", "renew", and "invoice".
+**`EMAIL_TYPE` uses a snake_case taxonomy** (the canonical vocabulary shared with the server): `payment_failure`, `billing_confirmation`, `renewal_reminder`, `free_trial_ending`, `cancellation_confirmation`, `subscription_confirmation`, `plan_upgrade_downgrade`, `payment_method_update`, `refund_confirmation`, `promotional_discount`.
 
-If the API returns a non-200 status, an ApiUnavailableException is thrown and this email is skipped with an error state surfaced to the UI. The sync continues with the next email.
+If the server omits `EMAIL_TYPE` or `PAYMENT_STATUS`, a small **local inference layer** fills them in by keyword-matching the subject + sanitized text (`declined`, `trial`, `cancel`, `renew`, `invoice`, …), emitting the *same* snake_case values so downstream layers behave identically.
 
-The UI shows "Extracting fields… {email subject}."
+If the API is unreachable or returns non-200, an `ApiUnavailableException` is thrown and that email is **skipped** (surfaced in the UI on a full re-sync). There is no local extraction fallback — the API is required.
 
-### Stage 7 — Save to Firestore (1–2 seconds per surviving email)
+### Stage 8 — Save to Firestore
 
-If SERVICE_NAME is non-empty, two Firestore writes happen:
+If `SERVICE_NAME` is non-empty, two writes happen in parallel:
 
-**Write 1 — Upsert the Subscription doc:** The doc ID is built deterministically as {userId_slug}_{serviceName_slug}_{planSlug}. A Firestore transaction reads the existing doc to get the current email_count, then writes/merges all fields. SetOptions(merge: true) means fields not present in this email do not overwrite existing data.
+**Write 1 — Upsert the Subscription** (`subscriptions/{userSlug}_{serviceSlug}`): a transaction reads the current `email_count`, then merges fields (`SetOptions(merge: true)` so an email that omits a field doesn't erase it). It increments `email_count`. A **`manually_marked_paid` guard** prevents an old re-processed `payment_failure` from reverting a status the user manually marked as paid.
 
-**Write 2 — Append the Event doc:** The same fields are written to the subscription_events collection with an auto-generated ID, plus raw_email_id and processed_at. This is an immutable audit trail.
+**Write 2 — Append the Event** (`subscription_events/{userSlug}_{emailIdSlug}`): the same fields plus `raw_email_id` and `processed_at`. The **deterministic doc id (built from the Gmail message id)** is what makes the cross-device dedup in Stage 3 work. Creating this doc is also what fires the **instant notification layer** (Chapter 9).
 
-### Stage 8 — Complete
+### Stage 9 — Complete
 
-After all emails are processed, the stream yields a final SyncProgress with isComplete: true, counts of emails checked and subscriptions found, and the full list of DetectedSubscription objects. The last_sync_timestamp is written to SharedPreferences.
+`last_sync_timestamp` is written to `SharedPreferences`. A streaming sync yields a final `SyncProgress(isComplete: true)` with counts and the detected list; a silent sync returns a `SilentSyncResult`, and if it found anything, `MainShell` shows a "*N* new subscription(s) detected" snackbar next time you're in the app.
 
 ## Chapter 7 — The Dashboard
 
-DashboardScreen reads from Firestore in real-time via FirestoreService.subscriptionsStream(userId). As subscriptions are upserted during sync, the dashboard updates instantly without a page reload.
+`DashboardScreen` reads `FirestoreService.subscriptionsStream(userId)` in real time, so it updates the instant a subscription is upserted — no reload.
 
 What you see:
 
-- Total Monthly Spend: Sum of all amount fields
-- Upcoming Renewals: All subscriptions where next_renewal_date is within 7 days
-- Failed Payments: All subscriptions where payment_status == 'failed'
-- Subscription cards with service name, plan, amount, currency, next renewal date, and a colored status badge
+- **Monthly Spend** — totalled per currency (primary currency highlighted).
+- **Upcoming Renewals** — `next_renewal_date` within 7 days.
+- **Failed Payments** — `payment_status == 'failed'` (and not manually marked paid).
+- **Subscription cards** — service, plan, amount, currency, renewal date, colored status badge.
+- **"Full re-sync"** button → opens `SyncScreen` (streaming pipeline with the live per-email log). **"Sync Now"** runs a silent incremental sync.
 
-Tapping any subscription card navigates to SubscriptionDetailScreen, which shows all extracted fields plus the full chronological event history.
+Tapping a card opens `SubscriptionDetailScreen` — all extracted fields, the full chronological event history, and a **"Mark as paid"** action that flips a failed payment to success, sets the sticky `manually_marked_paid` guard, and injects a user-authored `billing_confirmation` event into the timeline.
 
 ## Chapter 8 — The Inbox Tab
 
-EmailListScreen is a read-only Gmail inbox viewer. It shows your 100 most recent emails with sender, subject, snippet, and relative timestamp. Auto-refreshes every 60 seconds.
+`EmailListScreen` is a read-only Gmail viewer. It lazy-loads your inbox **20 emails at a time** (infinite scroll, up to ~500), shows sender / subject / snippet / relative time, and auto-refreshes every 60 seconds (merging new mail at the top).
 
-Tapping an email opens EmailDetailScreen, which shows the full decoded email body. A "Model Input" panel shows the exact JSON that would be sent through the classification pipeline — useful for debugging why an email was or was not classified as a subscription.
+Tapping an email opens `EmailDetailScreen`, which renders the original HTML body in a self-sizing WebView (just like a mail client; links open in the system browser). The header also offers **Export Dataset** (`ExportService`) which packages emails as ML-training datasets to your Downloads folder.
 
-## Chapter 9 — The Alerts Tab (AI Notifications)
+## Chapter 9 — The Alerts Tab (Two-Tier AI Notifications)
 
-NotificationsScreen shows a chronological list of AI-generated alerts. These are written to the notifications Firestore collection by a Python AI agent deployed to Firebase Cloud Functions (us-central1). The agent runs automatically every 6 hours via Cloud Scheduler, and can also be triggered on demand via an HTTPS endpoint. It uses a ReAct reasoning loop with Gemini 2.5 Flash (accessed via Vertex AI) and 8 Firestore tool functions to analyze subscription data and decide which notifications to generate.
+BillSense has a **two-tier notification architecture**, both implemented as Firebase Cloud Functions in [functions/](../functions/) (region `us-central1`).
 
-The agent generates notifications for:
+### Tier 1 — Instant Layer (event-driven, zero reasoning)
 
-| Type | Example |
-|---|---|
-| payment_failed | "Your Netflix payment was declined" |
-| trial_ending | "Your Spotify trial ends in 3 days" |
-| renewal_reminder | "Adobe Creative Cloud renews tomorrow" |
-| forgotten_subscription | "You haven't used Dropbox in 90+ days" |
-| spending_alert | "Your monthly spend exceeded $200" |
-| plan_change | "Your GitHub plan changed from Free to Pro" |
+`on_new_subscription_event` ([functions/main.py](../functions/main.py)) is a **Firestore trigger** that fires the moment a `subscription_events` doc is created. [instant_notifications.py](../functions/instant_notifications.py) maps that single email's `email_type` to **at most one push, immediately**:
 
-The NotificationBannerService is always listening. When a notification doc is created with created_at in the last 60 seconds, a floating card appears on screen no matter which tab you are on:
+| email_type | Instant alert | Priority |
+|---|---|---|
+| `payment_failure` | "Payment Failed" | high |
+| `free_trial_ending` | "Trial Ending Soon" | high |
+| `subscription_confirmation` | "New Subscription Detected" | low |
+| `cancellation_confirmation` | "Subscription Cancelled" | low |
+| `plan_upgrade_downgrade` | "Plan Changed" | low |
+| `billing_confirmation` | "Payment Received" | low |
+| `payment_method_update` / `refund_confirmation` | corresponding low alert | low |
+| `renewal_reminder` | *(intentionally NOT here — owned by the smart agent)* | — |
+| `promotional_discount` / unknown | *(skipped silently)* | — |
 
-- **HIGH priority:** Red accent, persistent until dismissed, shows "View" and "Dismiss" buttons
-- **MEDIUM priority:** Blue accent, 5-second display, shows both buttons
-- **LOW priority:** Slate accent, 3-second display, no action buttons
+A 2-hour dedup window (`notification_history` collection) suppresses repeats of the same `(user, service, email_type)`.
 
-Tapping "View" triggers deep link routing:
+### Tier 2 — Smart Agent (scheduled, reasoning over patterns)
 
-- subscription:{docId} → navigates to SubscriptionDetailScreen for that subscription
-- tab:dashboard → switches to Dashboard tab
-- tab:notifications → switches to Alerts tab
-- Null/unrecognized → falls back to Alerts tab
+`scheduled_agent_run` runs **every 6 hours** via Cloud Scheduler across all users (also triggerable on demand via HTTPS endpoints `trigger_agent` / `manual_trigger_scheduled_run`). [agent_orchestrator.py](../functions/agent_orchestrator.py) drives a **ReAct loop** with **Gemini 2.5 Flash via Vertex AI** and **8 Firestore tool functions** ([agent_tools.py](../functions/agent_tools.py)): `get_upcoming_renewals`, `get_payment_failures`, `get_engagement_signal`, `calculate_yearly_projection`, `get_spending_trend`, `detect_forgotten_subscriptions`, `get_notification_history`, `get_trial_endings`.
 
-Notifications also arrive as FCM push notifications when the app is closed, using the token registered at startup. On iOS Simulator, FCM push delivery requires APNs (Apple Push Notification service), which requires an Apple Developer account. In-app banner delivery via Firestore listeners works without APNs.
+Caps: **max 8 reasoning iterations**, **max 3 final notifications** (deduped by service + type, sorted by priority). It always calls `get_notification_history` early to avoid duplicating what the instant layer already sent, and surfaces only **pattern-based insights**: renewals within 7 days, overdue renewals, forgotten subscriptions (dormant 30/60/90+ days *and* still charging), and **spending alerts** — but only when the user has set a `monthly_spend_limit` (in Settings) and it's exceeded.
+
+Notification types written by the agent: `renewal_reminder`, `payment_failed`, `trial_ending`, `forgotten_subscription`, `spending_alert`, `plan_change`, `summary`.
+
+### Delivery — push + in-app
+
+[notification_sender.py](../functions/notification_sender.py) does both: it **saves the notification doc** to `notifications` (status `pending`, with a `deep_link`) and **sends an FCM push** (`android priority=high` for high-priority alerts; clears the stored token on `UnregisteredError`).
+
+In the app, `NotificationBannerService` listens on `notifications` for docs created in the last **60 seconds** and surfaces a floating banner anywhere in the app:
+
+- **HIGH:** red accent, 8s, "View" + "Dismiss".
+- **MEDIUM:** blue accent, 5s, both buttons.
+- **LOW:** slate accent, 3s, no action buttons.
+
+Tapping "View" routes by deep link: `subscription:{docId}` → `SubscriptionDetailScreen`; `billsense://dashboard` / `tab:dashboard` → Dashboard; `tab:settings` → Profile; anything else (incl. `billsense://notifications`) → the Alerts tab.
+
+In the **Alerts tab** (`NotificationsScreen`), all **unread** alerts are shown at once under "New" (live stream), while **read** ones page in 20-at-a-time under "Earlier". Opening one marks it read.
+
+> **Platform note:** FCM push when the app is closed requires APNs on iOS, which needs a paid Apple Developer account. In-app banner delivery via Firestore listeners works without APNs; Android push works on a configured device.
 
 ## Chapter 10 — Background Sync (While You Sleep)
 
-WorkManager is configured to fire every 15 minutes when the device has network connectivity. On iOS, the actual execution frequency is managed by the operating system — iOS may defer background tasks based on battery level, device usage patterns, and system conditions, so actual intervals may range from 15 minutes to several hours.
+`registerBackgroundSync()` ([lib/background_sync_task.dart](../lib/background_sync_task.dart)) schedules a WorkManager periodic task every **15 minutes** with a network-connected constraint. On iOS the OS may defer it (battery, usage), so real intervals range from 15 min to hours.
 
-The callbackDispatcher() runs in an isolated Dart context (not the main UI thread). It calls SyncService.silentSync(), which runs the exact same 8-stage pipeline but returns a Future<SilentSyncResult> instead of a UI stream.
+`callbackDispatcher()` runs in a **separate Dart isolate**. It re-loads `.env`, re-inits Firebase, restores the cached Google account (`signInSilently`), re-auths Firebase if needed, and calls `SyncService.silentSync()` — the exact same pipeline, headless.
 
-When silentSync() finds subscriptions, it shows a snackbar when you next open the app: "N new subscription(s) detected."
+## Chapter 11 — Profile (Settings) & Sign Out
 
-## Chapter 11 — Settings & Sign Out
+The Profile tab (`SettingsScreen`) offers:
 
-SettingsScreen gives you:
+- **Manual Sync** + **Last Synced** timestamp.
+- **Monthly spend limit** — sets `monthly_spend_limit` on `users/{uid}`; this is the opt-in that enables the agent's spending alerts.
+- **Pipeline Debug** (`PipelineDebugScreen`) — raw classifier confidence, NER spans, logits, and the live extraction endpoint.
+- **Audit Logs** (`AuditLogScreen`) — chronological log of every action.
+- **Export Dataset**.
 
-- **Manual Sync** — triggers the full 8-stage pipeline immediately
-- **Last Synced timestamp** — relative ("5 min ago")
-- **Pipeline Debug (PipelineDebugScreen)** — shows raw model confidence scores, NER entity spans, logit values
-- **Audit Logs (AuditLogScreen)** — full chronological log of every action the app has taken
-- **Export Dataset** — ExportService packages your email and classification data for ML training feedback
-
-Sign Out does five things in order:
-
-1. Writes `null` to `users/{userId}/fcm_token` — the Python agent can no longer reach you
-2. Calls `cancelBackgroundSync()` — WorkManager stops the 15-minute task
-3. Signs out from Firebase Auth
-4. Signs out from Google Sign-In
-5. Navigates back to WelcomeScreen
+**Sign Out** logs the event, then in parallel: signs out of Google + Firebase, `cancelBackgroundSync()` (stops the WorkManager task and clears the stored user id), and `FcmTokenService.clearToken()` (nulls `fcm_token` so the agent can no longer reach you) — then returns to `WelcomeScreen`.
 
 ---
 
@@ -243,54 +252,133 @@ Sign Out does five things in order:
 
 ```
 LAUNCH
-  └── Firebase + WorkManager + Notifications init
+  └── dotenv + Firebase + WorkManager + LocalNotifications init
         └── WelcomeScreen
-              ├── (returning) signInSilently() ──→ MainShell
-              └── (new) Google OAuth → Firebase Auth
-                    └── OnboardingScreen
-                          └── scroll-to-unlock Terms → Create users/{uid} doc
-                                └── MainShell
-                                      ├── Register FCM token
-                                      ├── Start notification banner listener
-                                      ├── Start 15-min periodic timer
-                                      └── Trigger sync (10 sec delay)
-                                            └── SyncService.sync()
-                                                  ├── Stage 1 — Init 3 ML models
-                                                  ├── Stage 2 — Fetch Gmail IDs
-                                                  ├── Stage 3 — Download email bodies
+              ├── (returning) signInSilently() ─────────────────┐
+              └── (new) Google OAuth (gmail.readonly)            │
+                    └── Firebase Auth · audit log · registerBgSync · userId = account.id
+                          └── OnboardingScreen (scroll-to-unlock Terms)
+                                └── create users/{accountId} · welcome notif
+                                      └────────────────────────► MainShell ◄──┘
+                                            ├── register FCM token (+refresh)
+                                            ├── start in-app banner listener
+                                            ├── AppLifecycleListener (resume → sync)
+                                            ├── 15-min periodic silent sync
+                                            └── first silent sync (10s delay)
                                                   │
-                                                  │   [Per email]
-                                                  ├── Stage 4 — Classify (ONNX DistilBERT)
-                                                  │             skip if not subscription
-                                                  │
-                                                  │   [Per surviving email]
-                                                  ├── Stage 5 — Sanitize
-                                                  │             5a: Regex (EMAIL, PHONE, CARD...)
-                                                  │             5b: NER model (PERSON, ADDRESS...)
-                                                  │
-                                                  ├── Stage 6 — Extract (HTTP → localhost:8001)
-                                                  │             fallback: local keyword inference
-                                                  │
-                                                  ├── Stage 7 — Upsert subscription doc
-                                                  │             Append subscription_events doc
-                                                  │
-                                                  └── Stage 8 — Complete
-                                                        └── Dashboard updates in real-time
-                                                              └── Firebase Cloud Functions
-                                                                    AI agent (every 6 hours)
-                                                                    └── Writes notification docs
-                                                                          ├── FCM push (background)
-                                                                          └── In-app banner (foreground)
-                                                                                └── User taps "View"
-                                                                                      └── SubscriptionDetailScreen
+        SyncService  (silentSync = incremental · sync() = full re-sync UI)
+          ├── Stage 1 — load DistilBERT classifier + NER models
+          ├── Stage 2 — fetch ≤100 Gmail IDs (incremental: after:last_sync)
+          ├── Stage 3 — skip already-processed (subscription_events dedup)
+          ├── Stage 4 — download + clean bodies  ("SUBJECT: …\n<cleaned>")
+          │   [per email]
+          ├── Stage 5 — classify (ONNX DistilBERT, 256 tok)  ─ skip if not a bill
+          │   [per surviving email]
+          ├── Stage 6 — sanitize  (6a regex → 6b DistilBERT NER)
+          ├── Stage 7 — extract  (HTTP → Cloud Run BERT /extract)
+          ├── Stage 8 — upsert subscriptions/{user}_{service}
+          │             append subscription_events/{user}_{emailId}
+          │                   │
+          │                   └──► INSTANT layer (on_new_subscription_event)
+          │                          email_type → 1 push (2h dedup)
+          └── Stage 9 — complete (write last_sync_timestamp)
+                  │
+                  └──► Dashboard updates live
+                        │
+   SMART agent (scheduled_agent_run, every 6h · Gemini 2.5 Flash / Vertex AI)
+     ReAct loop · 8 tools · ≤8 iters · ≤3 notifs
+        └── writes notification docs
+              ├── FCM push (background)
+              └── in-app banner (foreground, 60s window)
+                    └── "View" → deep link → SubscriptionDetailScreen / tab
 ```
 
 ---
 
-The entire value proposition of BillSense is in Stages 4–6 of Chapter 6:
+## The Core in Three Stages
 
-- **Stage 4** — On-device ONNX classification ensures emails are screened privately, with no raw content leaving the device during filtering
-- **Stage 5** — Two-layer NER sanitization (regex + fine-tuned DistilBERT INT8) strips all personal identifiers before any text is transmitted
-- **Stage 6** — The spaCy extraction API converts anonymized billing text into structured subscription records
+The entire value proposition lives in Stages 5–7 of the sync pipeline:
 
-Everything else — authentication, Firestore, FCM, dashboard, AI agent — is infrastructure built around that core on-device ML pipeline.
+- **Stage 5 — On-device classification** screens emails privately; no raw content leaves the device during filtering.
+- **Stage 6 — Two-layer NER sanitization** (regex + fine-tuned DistilBERT INT8) strips every personal identifier before any text is transmitted.
+- **Stage 7 — Cloud Run BERT extraction** turns the anonymized billing text into structured subscription records.
+
+Everything else — auth, Firestore, the dedup ledger, FCM, the dashboard, and the two-tier AI notification system — is infrastructure built around that on-device privacy boundary.
+
+---
+
+## Appendix A — What Is Tokenization? (Plain English)
+
+*A from-scratch explanation for readers with no machine-learning background. The exact algorithm BillSense implements is in [Appendix B](#appendix-b--tokenization-preprocessing); this section is the intuition behind it.*
+
+**The problem.** A neural network (like the DistilBERT classifier in this app) is just math — it multiplies numbers together. It cannot read the word "Netflix"; it only understands **numbers**. So before any text can enter a model, the text must be converted into a list of numbers. **Tokenization is that conversion: text → numbers.**
+
+**Step 1 — break text into "tokens."** A *token* is a chunk of text, usually a word or a piece of a word:
+
+```
+"Your Netflix payment failed"
+        ↓ split into tokens
+["your", "netflix", "payment", "failed"]
+```
+
+**Step 2 — look up each token's ID.** Every model ships with a fixed **vocabulary** — a dictionary mapping each known token to a number. In this app that's `assets/tokenizer.json` (classifier) and `vocab.txt` (NER model). Tokenizing looks each chunk up:
+
+```
+"your" → 2115    "netflix" → 17404    "payment" → 7909    "failed" → 3478
+```
+
+Now the model has `[2115, 17404, 7909, 3478]` — numbers it can do math on. That's the whole idea.
+
+**The wrinkle — sub-word pieces (WordPiece).** No vocabulary can list every word ever written. So when a word is missing, BillSense's tokenizer (a method called **WordPiece**) breaks it into smaller *known* pieces, marking continuations with `##`:
+
+```
+"unsubscribing" → ["un", "##subscrib", "##ing"]
+```
+
+`##` means "glue this onto the previous piece." If nothing matches at all, the piece becomes a special `[UNK]` ("unknown") token. This is why we say **tokens** rather than "words" — a token can be a whole word *or* a fragment.
+
+**The housekeeping extras** (the items listed in Appendix B):
+
+- **`[CLS]` / `[SEP]`** — special marker tokens placed at the very start and end, like bookends, so the model knows where the text begins and ends.
+- **Padding to 256** — the model wants every input the *exact same length*. Short emails get filler `[PAD]` tokens; long emails are cut off at 256 tokens.
+- **Attention mask** — a parallel list of 1s and 0s telling the model "these are real words (1), ignore the padding (0)."
+- **Offset mapping** — a note of *where each token came from* in the original text (character positions). The NER sanitizer needs this: when the model flags a token as a person's name, the app uses the offsets to know *which exact characters* to replace with `[NAME]`.
+
+**Putting it together.** By the time an email reaches the classifier, this has happened:
+
+```
+"SUBJECT: Your payment failed\nHi John, your Netflix..."
+        ↓  tokenize
+input_ids:       [101, 7035, 2115, 7909, 3478, ...,  0,  0,  0]   ← numbers the model reads
+attention_mask:  [  1,    1,    1,    1,    1, ...,  0,  0,  0]   ← 1 = real, 0 = padding
+                   ↑                                 ↑
+                 [CLS]                            padding
+```
+
+That list of numbers is what actually gets fed into the model. In one line: **tokenization is the translation layer that turns human text into the numbered form a neural network requires** — like converting words into dictionary page numbers before handing them to someone who can only count, not read.
+
+## Appendix B — Tokenization Preprocessing
+
+Both on-device models receive their text through the shared `TokenizerService.tokenize()` ([lib/services/tokenizer_service.dart](../lib/services/tokenizer_service.dart)) — a from-scratch BERT **WordPiece** tokenizer. The classifier loads its vocab from `assets/tokenizer.json` (`bert-base-uncased`); the NER model loads its own `vocab.txt`. The steps are identical:
+
+1. **Lowercase** the full string (but *not* trimmed — character positions must stay intact so the NER offset mapping lines up with the original text).
+2. **Whitespace split** into words.
+3. **Punctuation split** — each word is further split on punctuation, each punctuation char becoming its own piece, while recording each piece's `(start, end)` **character offsets** in the source string.
+4. **Greedy longest-match WordPiece** — each piece is decomposed against the vocab; continuation subwords are prefixed `##`. A piece that can't be decomposed becomes `[UNK]` (id 100).
+5. **Special tokens** — `[CLS]` (id 101) is prepended and `[SEP]` (id 102) appended; their offsets are `(-1, -1)`.
+6. **Truncate / pad to exactly 256 tokens** — tokenization stops early once the 256-token budget is reached; shorter sequences are padded with `[PAD]` (id 0).
+7. **Outputs:** `input_ids`, an `attention_mask` (1 for real tokens, 0 for padding), and the per-token `offset_mapping`.
+
+The classifier uses `input_ids` + `attention_mask` only. The NER sanitizer additionally uses `offset_mapping` to map predicted entity tokens back to character spans for replacement (Stage 6b).
+
+## Appendix C — Preprocessing Chain Before Each Model
+
+There are **three** models in the pipeline; each gets a different amount of preprocessing applied to the raw Gmail message:
+
+| # | Model | Where | Preprocessing applied before it |
+|---|---|---|---|
+| 1 | **DistilBERT classifier** (on-device, ONNX) | Stage 5 | raw body → **`_cleanBody()`** (HTML strip, entity/quoted-printable decode, zero-width-char removal, URL strip, footer/reply/forwarded removal, whitespace normalize) → prepend `SUBJECT: …\n` → **WordPiece tokenize (Appendix B)** |
+| 2 | **DistilBERT NER sanitizer** (on-device, ONNX INT8) | Stage 6 | the same cleaned `SUBJECT: …\n<body>` string → **Stage 6a regex masking** (`[EMAIL]`, `[URL]`, `[CARD]`, `[CARD_LAST4]`, `[PHONE]`, `[POSTCODE]`) → **WordPiece tokenize with offset mapping (Appendix B)** |
+| 3 | **BERT extraction service** (Cloud Run, server-side) | Stage 7 | the **fully sanitized** text (cleaned + regex-masked + NER-masked) is sent as JSON; the server does its own tokenization. The client sends no token ids — only the anonymized string crosses the network. |
+
+> The single `_cleanBody()` output is the shared starting point for models 1 and 2 (`modelInput = "SUBJECT: {subject}\n{cleanedBody}"`), which is why the classifier and the sanitizer see the same text. Model 3 only ever sees the output of model 2's masking — the privacy boundary.

@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Network access — required in release builds (Flutter only auto-injects this for debug). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Show notifications on Android 13+ (Smart Alerts / sync results). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />

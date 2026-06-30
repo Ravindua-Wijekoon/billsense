@@ -154,6 +154,30 @@ class BillSenseApp extends StatelessWidget {
   }
 }
 
+/// Full-screen splash whose logo scales to the device screen size. Bridges from
+/// the brief native splash (plain colour) and stays up during the launch auth
+/// check, so it looks consistent on any screen size or aspect ratio.
+class _SplashView extends StatelessWidget {
+  const _SplashView();
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    return Scaffold(
+      backgroundColor: const Color(0xFF000000),
+      body: Center(
+        child: Image.asset(
+          'assets/branding/splash_logo.png',
+          // Scale proportionally to the screen — ~60% of width, capped so it
+          // doesn't get oversized on tablets/landscape.
+          width: (width * 0.6).clamp(0.0, 420.0),
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+}
+
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key, required this.gmailService});
 
@@ -175,6 +199,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Hand off from the OS native splash to our responsive Flutter splash as
+    // soon as the first frame is painted. The Flutter splash scales the logo to
+    // the device screen (the native Android 12+ splash can only show a fixed,
+    // circle-clipped icon), and it stays visible through the auth check below.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FlutterNativeSplash.remove();
+    });
     _attemptSilentSignIn();
   }
 
@@ -220,7 +251,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Future<void> _goToInbox() async {
     final account = widget.gmailService.currentAccount;
     if (account == null) return;
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? account.id;
+    // Canonical user key: the stable Google account id, identical across
+    // devices and available immediately after sign-in. Never the Firebase
+    // uid, whose presence depends on auth timing and would diverge from
+    // account.id, re-keying (and thus duplicating) every Firestore doc.
+    final uid = account.id;
 
     await AuditLogService.log(
       userId: uid,
@@ -272,11 +307,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // While checking for an existing session, render nothing but the splash's
-    // background colour — the preserved native splash overlays this until
-    // FlutterNativeSplash.remove() is called.
+    // While checking for an existing session, show the responsive Flutter splash
+    // (logo scaled to the device screen). Shown until we either route into the
+    // app or reveal the connect page below.
     if (_checkingAuth) {
-      return const Scaffold(backgroundColor: Color(0xFF000000));
+      return const _SplashView();
     }
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -1658,7 +1693,7 @@ class GmailService {
         onProgress?.call(messages.length, messageIds.length);
       }
 
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? account.id;
+      final uid = account.id;
       await AuditLogService.log(
         userId: uid,
         action: AuditAction.gmailEmailsFetched,
@@ -1719,7 +1754,7 @@ class GmailService {
 
       // Audit only the first/newest page so scrolling doesn't spam the log.
       if (pageToken == null) {
-        final uid = FirebaseAuth.instance.currentUser?.uid ?? account.id;
+        final uid = account.id;
         await AuditLogService.log(
           userId: uid,
           action: AuditAction.gmailEmailsFetched,
@@ -1787,6 +1822,7 @@ class NotificationService {
 
   Future<void> initialize() async {
     const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
@@ -1809,6 +1845,13 @@ class NotificationService {
         'New email: ${message.subject}',
         'From: ${message.fromName}',
         const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'new_email',
+            'New email',
+            channelDescription: 'Notifications about newly detected emails',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
           iOS: DarwinNotificationDetails(),
         ),
       );
@@ -2144,8 +2187,8 @@ class _MainShellState extends State<MainShell> {
 
   static const _autoSyncInterval = Duration(minutes: 15);
 
-  String get _userId =>
-      FirebaseAuth.instance.currentUser?.uid ?? widget.account.id;
+  // Stable Google account id — the single canonical user key (see _goToInbox).
+  String get _userId => widget.account.id;
 
   /// Public — called via app_keys.onSwitchTab by NotificationBannerService
   /// and notification cards to switch the bottom-nav tab without importing main.dart.
