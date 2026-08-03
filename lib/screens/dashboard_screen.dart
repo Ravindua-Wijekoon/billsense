@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -16,11 +18,17 @@ class DashboardScreen extends StatefulWidget {
     required this.account,
     required this.userId,
     this.onSyncNow,
+    this.onOpenEmail,
   });
 
   final GoogleSignInAccount account;
   final String userId;
   final Future<void> Function()? onSyncNow;
+
+  /// Opens the original Gmail message (by raw id) in the in-app viewer. Passed
+  /// down to [SubscriptionDetailScreen] so event tiles can link to their email.
+  final Future<void> Function(BuildContext context, String emailId)?
+      onOpenEmail;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -28,6 +36,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   final _firestore = FirestoreService();
+  StreamSubscription<List<Subscription>>? _subscription;
   List<Subscription>? _subscriptions;
   String? _error;
   bool _syncing = false;
@@ -35,28 +44,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _listen();
   }
 
-  Future<void> _load() async {
-    try {
-      final subs = await _firestore.getSubscriptions(widget.userId);
-      if (!mounted) return;
-      setState(() {
-        _subscriptions = subs;
-        _error = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
-    }
+  /// Live Firestore listener — the dashboard updates automatically whenever
+  /// subscriptions change (e.g. after a sync writes new data), so no manual
+  /// pull-to-refresh is required.
+  /// Stable ordering for the subscription list: highest amount first, with
+  /// subscriptions that have no amount last. Ties are broken by service name
+  /// (case-insensitive) and finally docId, so positions never shuffle between
+  /// rebuilds or syncs (the Firestore stream order by `last_updated` is volatile).
+  static List<Subscription> _sortedByAmount(List<Subscription> subs) {
+    final sorted = [...subs];
+    sorted.sort((a, b) {
+      final av = a.amountDouble;
+      final bv = b.amountDouble;
+      if (av != bv) {
+        if (av == null) return 1; // a (no amount) sorts after b
+        if (bv == null) return -1; // b (no amount) sorts after a
+        return bv.compareTo(av); // higher amount first
+      }
+      final byName = a.serviceName.toLowerCase().compareTo(
+            b.serviceName.toLowerCase(),
+          );
+      if (byName != 0) return byName;
+      return a.docId.compareTo(b.docId);
+    });
+    return sorted;
+  }
+
+  void _listen() {
+    _subscription?.cancel();
+    _subscription = _firestore.subscriptionsStream(widget.userId).listen(
+      (subs) {
+        if (!mounted) return;
+        setState(() {
+          _subscriptions = _sortedByAmount(subs);
+          _error = null;
+        });
+      },
+      onError: (Object e) {
+        if (!mounted) return;
+        setState(() => _error = e.toString());
+      },
+    );
+  }
+
+  /// Pull-to-refresh / retry: re-attach the listener to force a fresh read.
+  /// (Updates already arrive live; this just lets the user trigger one.)
+  Future<void> _refresh() async {
+    _listen();
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _startSync() async {
     if (_syncing || widget.onSyncNow == null) return;
     setState(() => _syncing = true);
     await widget.onSyncNow!();
-    await _load();
+    // The live listener refreshes the list on its own once sync writes data.
     if (mounted) setState(() => _syncing = false);
   }
 
@@ -93,7 +143,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       body: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         color: const Color(0xFF1D4ED8),
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -399,7 +449,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                           );
-                          await _load();
+                          await _refresh();
                         }
                       },
                       itemBuilder: (_) => const [
@@ -427,6 +477,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       builder: (_) => SubscriptionDetailScreen(
                         subscription: subs[i],
                         userId: widget.userId,
+                        onOpenEmail: widget.onOpenEmail,
                       ),
                     ),
                   ),
@@ -523,7 +574,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ),
                   );
-                  await _load();
+                  await _refresh();
                 },
                 icon: const Icon(Icons.sync_rounded, size: 18),
                 label: const Text('Sync emails'),
@@ -575,7 +626,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               const SizedBox(height: 24),
               FilledButton.tonal(
-                onPressed: _load,
+                onPressed: _refresh,
                 child: const Text('Retry'),
               ),
             ],

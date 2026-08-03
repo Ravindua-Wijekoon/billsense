@@ -85,7 +85,12 @@ class SilentSyncResult {
 
 class SyncService {
   static const _lastSyncKey = 'last_sync_timestamp';
-  static const _maxEmails = 1500;
+  // Gmail message IDs that failed to process (extraction API down, Firestore
+  // write failed, or fetch error) on a previous run. They sit behind the
+  // `after:` watermark so an incremental query would never re-fetch them — we
+  // persist their IDs and reprocess them explicitly until they succeed.
+  static const _pendingRetryKey = 'pending_retry_ids';
+  static const _maxEmails = 100;
   static const _chunkSize = 5;
 
   final ClassificationService _classifier;
@@ -101,6 +106,12 @@ class SyncService {
 
     // HTML strip + entity decode; no-op for plain bodies.
     if (t.contains('<') && t.contains('>')) {
+      // Remove hidden elements first — preheader spans stuffed with invisible
+      // Unicode spacers (e.g. ͏ U+034F) waste BERT tokens before real content.
+      t = t.replaceAll(RegExp(
+        r'<[^>]+style="[^"]*display\s*:\s*none[^"]*"[^>]*>[\s\S]*?</[^>]+>',
+        caseSensitive: false,
+      ), ' ');
       t = t.replaceAll(RegExp(r'<style[^>]*>[\s\S]*?</style>', caseSensitive: false), ' ');
       t = t.replaceAll(RegExp(r'<script[^>]*>[\s\S]*?</script>', caseSensitive: false), ' ');
       t = t.replaceAll(RegExp(r'<!--[\s\S]*?-->'), ' ');
@@ -131,12 +142,26 @@ class SyncService {
       },
     );
 
-    // 2. Zero-width and exotic whitespace characters (often left by HTML→text).
-    t = t.replaceAll(RegExp(r'[​-‍﻿ ]'), ' ');
+    // Zero-width and invisible Unicode characters, including U+034F (Combining
+    // Grapheme Joiner) which Canva and other senders stuff into preheader spans
+    // to push text off-screen — without stripping, these fill BERT's 512-token
+    // window before the actual billing content, causing missed detections.
+    t = t.replaceAll('͏', ''); // U+034F Combining Grapheme Joiner
+    t = t.replaceAll(RegExp(r'[­͏ᅟᅠ឴឵​-‏‪-‮⁠-⁤⁪-⁯﻿￰-� ]'), '');
 
     // 3. URLs — tracking links with base64 params explode into [UNK] tokens.
     t = t.replaceAll(RegExp(r'https?://\S+', caseSensitive: false), '');
     t = t.replaceAll(RegExp(r'www\.\S+', caseSensitive: false), '');
+
+    // Normalize whitespace BEFORE the line-anchored stripping below. HTML→text
+    // conversion leaves stray spaces around newlines (e.g. ". \n \n You're"),
+    // which break the `\n`-anchored footer/reply/forwarded patterns — a footer
+    // like "You're receiving this email because…" would otherwise survive and
+    // mislead extraction (Canva → promotional_discount). Collapsing here gives
+    // those patterns the clean `\nKeyword` they expect.
+    t = t.replaceAll(RegExp(r'[ \t]+'), ' ');
+    t = t.replaceAll(RegExp(r' *\n *'), '\n');
+    t = t.replaceAll(RegExp(r'\n{3,}'), '\n\n');
 
     // Forwarded-header blocks; loops to peel nested Fwd: chains while keeping body.
     final fwdRegex = RegExp(
@@ -177,8 +202,8 @@ class SyncService {
         r'\nGet Outlook for\b|'
         r'\nCONFIDENTIALITY NOTICE\b|'
         r'\nThis (?:e-?mail|message) (?:and any attachments|is intended)\b|'
-        r"\nYou(?:'re| are) receiving this (?:email|message) because\b|"
-        r"\nIf you (?:no longer wish|don'?t want) to receive\b|"
+        r"\nYou(?:['’]re| are) receiving this (?:email|message) because\b|"
+        r"\nIf you (?:no longer wish|don['’]?t want) to receive\b|"
         r'\nTo unsubscribe\b|'
         r'\nUnsubscribe\b|'
         r'\nManage (?:your )?(?:email )?preferences\b|'
@@ -248,8 +273,19 @@ class SyncService {
     // Reverse to oldest→newest so Firestore upserts converge on latest state.
     messageIds = messageIds.reversed.toList();
 
+    // Reprocess emails that failed on an earlier run (they sit behind the
+    // `after:` watermark and would otherwise never be re-fetched).
+    final pending = await _loadPendingRetryIds();
+    debugPrint('[Sync] Pending retry: ${pending.length} emails');
+    messageIds = _mergeRetryIds(messageIds, pending);
+
     final total = messageIds.length;
     debugPrint('[Sync] Fetched $total email IDs (processing oldest → newest)');
+
+    // Load the set of email IDs already processed by any device so we skip
+    // them rather than re-extracting and creating duplicate Firestore docs.
+    final processedEmailIds = await _firestore.getProcessedEmailIds(userId);
+    debugPrint('[Sync] Already processed: ${processedEmailIds.length} emails');
 
     int processed = 0;
     int subscriptionsFound = 0;
@@ -268,15 +304,10 @@ class SyncService {
           min(i + _chunkSize, messageIds.length),
         );
 
-        final messages = await Future.wait(
-          chunk.map((id) => gmailApi2.users.messages.get(
-                'me',
-                id,
-                format: 'full',
-              )),
-        );
+        final messages = await _fetchMessages(gmailApi2, chunk, pending);
 
         for (final msg in messages) {
+          final id = msg.id;
           final subject = _headerValue(
                   msg.payload?.headers ?? [], 'Subject') ??
               '';
@@ -284,6 +315,14 @@ class SyncService {
           // Extractor receives the sanitized version of this same shape.
           final modelInput = 'SUBJECT: $subject\n${preprocessEmailBody(body)}';
           final displaySubject = subject.isEmpty ? '(no subject)' : subject;
+
+          // Skip emails already processed by another device.
+          if (id != null && processedEmailIds.contains(id)) {
+            pending.remove(id);
+            processed++;
+            debugPrint('[Sync] [$processed/$total] Already processed: "$displaySubject" — skipping');
+            continue;
+          }
 
           processed++;
           debugPrint('[Sync] [$processed/$total] Classifying: "$displaySubject"');
@@ -302,6 +341,7 @@ class SyncService {
           debugPrint('[Sync] [$processed/$total] → ${isSubscription ? "SUBSCRIPTION" : "not a bill"}');
 
           if (!isSubscription) {
+            if (id != null) pending.remove(id);
             emailLog.add(ProcessedEmail(
               subject: displaySubject,
               isSubscription: false,
@@ -349,6 +389,7 @@ class SyncService {
             );
           } on ApiUnavailableException catch (e) {
             apiErrors++;
+            if (id != null) pending.add(id);
             debugPrint('[Sync] [$processed/$total] Extraction API unavailable: ${e.message}');
             emailLog.add(ProcessedEmail(
               subject: displaySubject,
@@ -370,6 +411,7 @@ class SyncService {
           debugPrint('[Sync] [$processed/$total] Extracted → service="${extraction.serviceName}" amount=${extraction.amount} ${extraction.currency} type=${extraction.emailType}');
 
           if (!extraction.hasServiceName) {
+            if (id != null) pending.remove(id);
             debugPrint('[Sync] [$processed/$total] No service name — skipping');
             emailLog.add(ProcessedEmail(
               subject: displaySubject,
@@ -394,18 +436,20 @@ class SyncService {
               _firestore.upsertSubscription(
                 userId: userId,
                 extraction: extraction,
-                emailId: msg.id ?? '',
+                emailId: id ?? '',
               ),
               _firestore.addEvent(
                 userId: userId,
                 extraction: extraction,
-                emailId: msg.id ?? '',
+                emailId: id ?? '',
               ),
             ]);
             saved = true;
+            if (id != null) pending.remove(id);
             debugPrint('[Sync] [$processed/$total] Saved "${extraction.serviceName}" to Firestore');
           } catch (e) {
             saved = false;
+            if (id != null) pending.add(id);
             debugPrint('[Sync] [$processed/$total] Firestore save failed: $e');
           }
 
@@ -438,6 +482,10 @@ class SyncService {
     } finally {
       authClient2.close();
     }
+
+    // Persist still-failing IDs so the next run retries them; the watermark
+    // can advance safely because retries no longer depend on it.
+    await _savePendingRetryIds(pending);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -487,6 +535,11 @@ class SyncService {
 
       messageIds = messageIds.reversed.toList();
 
+      final pending = await _loadPendingRetryIds();
+      messageIds = _mergeRetryIds(messageIds, pending);
+
+      final processedEmailIds = await _firestore.getProcessedEmailIds(userId);
+
       final headers2 = await account.authHeaders;
       final authClient2 = _AuthClient(headers2);
       final gmailApi2 = gmail.GmailApi(authClient2);
@@ -500,19 +553,25 @@ class SyncService {
             min(i + _chunkSize, messageIds.length),
           );
 
-          final messages = await Future.wait(
-            chunk.map((id) =>
-                gmailApi2.users.messages.get('me', id, format: 'full')),
-          );
+          final messages = await _fetchMessages(gmailApi2, chunk, pending);
 
           for (final msg in messages) {
+            final id = msg.id;
+            if (id != null && processedEmailIds.contains(id)) {
+              pending.remove(id);
+              continue;
+            }
+
             final subject =
                 _headerValue(msg.payload?.headers ?? [], 'Subject') ?? '';
             final body = _extractBody(msg.payload) ?? '';
             final modelInput = 'SUBJECT: $subject\n${preprocessEmailBody(body)}';
 
             final isSubscription = await _classifier.isSubscription(modelInput);
-            if (!isSubscription) continue;
+            if (!isSubscription) {
+              if (id != null) pending.remove(id);
+              continue;
+            }
 
             final sanitized = _sanitizer.sanitize(modelInput);
 
@@ -523,31 +582,40 @@ class SyncService {
                 originalSubject: subject,
               );
             } on ApiUnavailableException {
+              if (id != null) pending.add(id);
               continue;
             }
 
-            if (!extraction.hasServiceName) continue;
+            if (!extraction.hasServiceName) {
+              if (id != null) pending.remove(id);
+              continue;
+            }
 
             try {
               await Future.wait([
                 _firestore.upsertSubscription(
                   userId: userId,
                   extraction: extraction,
-                  emailId: msg.id ?? '',
+                  emailId: id ?? '',
                 ),
                 _firestore.addEvent(
                   userId: userId,
                   extraction: extraction,
-                  emailId: msg.id ?? '',
+                  emailId: id ?? '',
                 ),
               ]);
               subscriptionsFound++;
-            } catch (_) {}
+              if (id != null) pending.remove(id);
+            } catch (_) {
+              if (id != null) pending.add(id);
+            }
           }
         }
       } finally {
         authClient2.close();
       }
+
+      await _savePendingRetryIds(pending);
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastSyncKey, DateTime.now().toIso8601String());
@@ -563,6 +631,55 @@ class SyncService {
         error: e.toString(),
       );
     }
+  }
+
+  Future<Set<String>> _loadPendingRetryIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_pendingRetryKey) ?? const <String>[]).toSet();
+  }
+
+  Future<void> _savePendingRetryIds(Set<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (ids.isEmpty) {
+      await prefs.remove(_pendingRetryKey);
+    } else {
+      await prefs.setStringList(_pendingRetryKey, ids.toList());
+    }
+  }
+
+  /// Merges the persisted retry IDs ahead of [windowIds] (which run
+  /// oldest→newest), dropping any already in the window. Retries are prepended
+  /// because they originate from earlier — and therefore older — sync windows.
+  List<String> _mergeRetryIds(List<String> windowIds, Set<String> pending) {
+    if (pending.isEmpty) return windowIds;
+    final windowSet = windowIds.toSet();
+    final retryIds = pending.where((id) => !windowSet.contains(id)).toList();
+    return [...retryIds, ...windowIds];
+  }
+
+  /// Fetches full messages for [ids], tolerating per-message failures so one
+  /// bad ID can't abort the whole sync. Transient failures are added to
+  /// [pending] for a later retry; 404s (deleted emails) are removed so they
+  /// don't retry forever.
+  Future<List<gmail.Message>> _fetchMessages(
+    gmail.GmailApi api,
+    List<String> ids,
+    Set<String> pending,
+  ) async {
+    final out = <gmail.Message>[];
+    await Future.wait(ids.map((id) async {
+      try {
+        out.add(await api.users.messages.get('me', id, format: 'full'));
+      } catch (e) {
+        if (e.toString().contains('404')) {
+          pending.remove(id);
+        } else {
+          pending.add(id);
+        }
+        debugPrint('[Sync] messages.get failed for $id: $e');
+      }
+    }));
+    return out;
   }
 
   Future<List<String>> _fetchMessageIds(

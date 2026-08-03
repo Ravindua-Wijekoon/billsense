@@ -40,17 +40,26 @@ class ExtractionResult {
 }
 
 class ExtractionService {
-  static const _timeout = Duration(seconds: 15);
+  // 30s timeout to handle Cloud Run cold start (~7-10s)
+  // plus network RTT and model inference time.
+  static const int timeoutSeconds = 30;
+  static const _timeout = Duration(seconds: timeoutSeconds);
 
-  // Local fine-tuned BERT extraction service (replaces the old spaCy host).
-  // Configured via EXTRACTION_API_URL in .env; falls back to localhost if the
-  // env isn't loaded (e.g. before dotenv.load runs) or the key is missing.
-  static const _defaultBaseUrl = 'http://localhost:8000';
+  // Fine-tuned BERT extraction service on Cloud Run (replaces the old spaCy
+  // host). Configured via EXTRACTION_API_URL in .env; falls back to the Cloud
+  // Run URL if the env isn't loaded (e.g. before dotenv.load runs) or the key
+  // is missing.
+  static const _defaultBaseUrl =
+      'https://billsense-extraction-933138532033.us-central1.run.app';
 
   String get _baseUrl {
     final url = dotenv.isInitialized ? dotenv.env['EXTRACTION_API_URL'] : null;
     return (url != null && url.isNotEmpty) ? url : _defaultBaseUrl;
   }
+
+  /// The extraction endpoint currently in use (env override or Cloud Run
+  /// default). Exposed for diagnostics UI such as the pipeline debug screen.
+  String get baseUrl => _baseUrl;
 
   Future<ExtractionResult> extract({
     required String sanitizedText,
@@ -117,6 +126,10 @@ class ExtractionService {
     );
   }
 
+  // Local fallback for when the server returns no EMAIL_TYPE. MUST return the
+  // same snake_case vocabulary the server uses (see INSTANT_EMAIL_TYPES in
+  // functions/instant_notifications.py and agent_tools.py), so the instant
+  // notification layer and the in-app event UI handle both paths identically.
   String? _inferEmailType(
     String subject,
     String body,
@@ -126,43 +139,41 @@ class ExtractionService {
   ) {
     final text = '${subject.toLowerCase()} ${body.toLowerCase()}';
 
-    if (failureReason != null) { return 'PAYMENT_FAILED'; }
+    if (failureReason != null) { return 'payment_failure'; }
     if (text.contains('payment fail') ||
         text.contains('payment declined') ||
         text.contains('unable to charge') ||
-        text.contains('card declined')) { return 'PAYMENT_FAILED'; }
+        text.contains('card declined')) { return 'payment_failure'; }
 
     if ((oldPlan != null || newPlan != null) &&
         (text.contains('upgrade') ||
             text.contains('downgrade') ||
             text.contains('plan change') ||
-            text.contains('switched'))) { return 'PLAN_CHANGE'; }
+            text.contains('switched'))) { return 'plan_upgrade_downgrade'; }
 
     if (text.contains('trial') ||
         text.contains('free trial') ||
-        text.contains('trial period')) { return 'TRIAL_STARTED'; }
+        text.contains('trial period')) { return 'free_trial_ending'; }
 
     if (text.contains('cancel') ||
         text.contains('cancelled') ||
         text.contains('cancellation') ||
-        text.contains('unsubscribe')) { return 'CANCELLATION'; }
+        text.contains('unsubscribe')) { return 'cancellation_confirmation'; }
 
     if (text.contains('renew') ||
         text.contains('renewal') ||
         text.contains('auto-renew') ||
-        text.contains('will be charged')) { return 'RENEWAL'; }
+        text.contains('will be charged')) { return 'renewal_reminder'; }
 
     if (text.contains('receipt') ||
         text.contains('invoice') ||
         text.contains('payment confirm') ||
         text.contains('successfully charged') ||
-        text.contains('thank you for your payment')) { return 'PAYMENT_CONFIRMED'; }
+        text.contains('thank you for your payment')) { return 'billing_confirmation'; }
 
-    if (text.contains('subscription') || text.contains('billing')) {
-      return 'SUBSCRIPTION_GENERAL';
-    }
-
-    return 'GENERAL';
+    // Passed the on-device subscription classifier and has a service name, so
+    // the truthful default is "a subscription was detected".
+    return 'subscription_confirmation';
   }
 
   String? _inferPaymentStatus(
@@ -171,14 +182,14 @@ class ExtractionService {
     String subject,
   ) {
     switch (emailType) {
-      case 'PAYMENT_FAILED':
+      case 'payment_failure':
         return 'failed';
-      case 'TRIAL_STARTED':
+      case 'free_trial_ending':
         return 'trial';
-      case 'PAYMENT_CONFIRMED':
+      case 'billing_confirmation':
         return 'success';
-      case 'RENEWAL':
-      case 'SUBSCRIPTION_GENERAL':
+      case 'renewal_reminder':
+      case 'subscription_confirmation':
         final text = '${subject.toLowerCase()} ${body.toLowerCase()}';
         if (text.contains('fail') || text.contains('declined')) {
           return 'failed';
@@ -187,7 +198,7 @@ class ExtractionService {
           return 'success';
         }
         return 'pending';
-      case 'CANCELLATION':
+      case 'cancellation_confirmation':
         return 'cancelled';
       default:
         return null;

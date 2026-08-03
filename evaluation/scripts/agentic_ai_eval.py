@@ -141,7 +141,11 @@ SCENARIOS = [
         "id": "S5",
         "name": "spend_alert",
         "expected_notification": "spending_alert",
-        # Multi-subscription user; the agent should aggregate spend
+        # Multi-subscription user; the agent should aggregate spend.
+        # All renewals are intentionally placed beyond the agent's 7-day renewal
+        # window (min +14d) so this scenario isolates the spending-alert signal:
+        # an in-window renewal would be a legitimate second notification and an
+        # unintended confound against the single expected type (spending_alert).
         "subscriptions": [
             {"service_name": "Netflix",    "amount": 15.99, "currency": "USD",
              "next_renewal_date": _days_from_now(15), "payment_status": "active", "last_access_date": _days_from_now(-1)},
@@ -150,11 +154,11 @@ SCENARIOS = [
             {"service_name": "ChatGPT+",   "amount": 20.0,  "currency": "USD",
              "next_renewal_date": _days_from_now(25), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "iCloud+",    "amount": 9.99,  "currency": "USD",
-             "next_renewal_date": _days_from_now(7),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(18), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "YouTube Pro","amount": 13.99, "currency": "USD",
-             "next_renewal_date": _days_from_now(12), "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(14), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             {"service_name": "Adobe CC",   "amount": 54.99, "currency": "USD",
-             "next_renewal_date": _days_from_now(9),  "payment_status": "active", "last_access_date": _days_from_now(-1)},
+             "next_renewal_date": _days_from_now(16), "payment_status": "active", "last_access_date": _days_from_now(-1)},
             # Total ≈ 124.95 USD > $100 threshold
         ],
     },
@@ -217,9 +221,19 @@ def rule_baseline(subs: list[dict]) -> set[str]:
 def init_firestore():
     if firebase_admin._apps:
         return firestore.client()
-    if not SERVICE_ACCOUNT.exists():
-        sys.exit(f"service account missing: {SERVICE_ACCOUNT}")
-    firebase_admin.initialize_app(credentials.Certificate(str(SERVICE_ACCOUNT)))
+    if SERVICE_ACCOUNT.exists():
+        firebase_admin.initialize_app(credentials.Certificate(str(SERVICE_ACCOUNT)))
+    else:
+        # No service-account file present locally — fall back to Application
+        # Default Credentials (gcloud auth application-default login), the same
+        # pattern main.py and agent_tools.py use. Same project, same admin access.
+        print(
+            "[info] serviceAccount.json absent — using Application Default Credentials",
+            file=sys.stderr,
+        )
+        firebase_admin.initialize_app(
+            options={"projectId": os.environ.get("GCLOUD_PROJECT", "billsense-b1f1f")}
+        )
     return firestore.client()
 
 
@@ -240,10 +254,15 @@ def seed_user(db, user_id: str, subs: list[dict]) -> None:
     # Idempotency: clear any prior eval data for this user
     cleanup_user(db, user_id)
 
+    # Set monthly_spend_limit to mirror the rule oracle's SPEND_THRESHOLD so the
+    # agent's user-configured spending-alert trigger is evaluated against the same
+    # threshold the oracle uses. Harmless for S1–S4 (single-sub totals are well
+    # below the limit); only S5's multi-sub total ($124.95) exceeds it.
     db.collection("users").document(user_id).set({
         "email": f"{user_id}@eval.local",
         "is_eval_user": True,
         "user_id": user_id,
+        "monthly_spend_limit": SPEND_THRESHOLD,
     }, merge=True)
 
     now = datetime.now(timezone.utc)

@@ -64,6 +64,60 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
     setState(() => _logs.add('[$ts] $msg'));
   }
 
+  /// Turn an extraction failure into a clear, actionable description for the
+  /// pipeline log and the on-screen error card. The ExtractionService funnels
+  /// every failure into ApiUnavailableException, so we inspect the message to
+  /// tell apart cold-start timeouts, server errors, and connectivity issues.
+  ({String headline, String? hint}) _classifyExtractionError(Object e) {
+    final msg = e.toString();
+    final lower = msg.toLowerCase();
+    final url = _extractor.baseUrl;
+
+    if (lower.contains('timeout') || lower.contains('timed out')) {
+      return (
+        headline: 'Request timed out after ${ExtractionService.timeoutSeconds}s',
+        hint: 'Cloud Run likely cold-starting (it scales to zero when idle). '
+            'The first request loads the model — wait ~15s and retry.',
+      );
+    }
+
+    final status = RegExp(r'returned (\d{3})').firstMatch(msg);
+    if (status != null) {
+      final code = int.parse(status.group(1)!);
+      if (code >= 500) {
+        return (
+          headline: 'Server error HTTP $code from $url',
+          hint: 'The extraction service crashed or ran out of memory loading '
+              'the model. Check Cloud Run logs.',
+        );
+      }
+      return (
+        headline: 'Request rejected HTTP $code from $url',
+        hint: 'The server rejected the request (bad payload or wrong path).',
+      );
+    }
+
+    if (lower.contains('socketexception') ||
+        lower.contains('connection refused') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('network is unreachable')) {
+      return (
+        headline: 'Cannot reach $url',
+        hint: 'No network, or the service is down / URL is wrong. '
+            'Check the device connection and EXTRACTION_API_URL in .env.',
+      );
+    }
+
+    if (lower.contains('formatexception') || lower.contains('unexpected character')) {
+      return (
+        headline: 'Bad response from $url',
+        hint: 'The server returned a non-JSON body.',
+      );
+    }
+
+    return (headline: msg, hint: null);
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -149,7 +203,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
       return;
     }
 
-    _log('Stage 3: sending to extraction API at localhost:8000...');
+    _log('Stage 3: sending to extraction API at ${_extractor.baseUrl}...');
     setState(() => _extractState = _StageState.running);
     try {
       final subject = _parseSubject(text);
@@ -163,9 +217,14 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
         _extractState = _StageState.done;
       });
     } catch (e) {
-      _log('Stage 3 ERROR: $e');
+      final info = _classifyExtractionError(e);
+      _log('Stage 3 FAILED: ${info.headline}');
+      if (info.hint != null) _log('  ↳ ${info.hint}');
+      _log('  ↳ raw: $e');
       setState(() {
-        _extractError = e.toString();
+        _extractError = info.hint != null
+            ? '${info.headline}\n\n${info.hint}'
+            : info.headline;
         _extractState = _StageState.error;
         _dbError = 'Skipped — extraction did not complete';
         _dbState = _StageState.error;
@@ -273,7 +332,7 @@ class _PipelineDebugScreenState extends State<PipelineDebugScreen> {
             theme,
             index: 3,
             title: 'Extraction',
-            subtitle: 'FastAPI BERT server (localhost:8000)',
+            subtitle: 'FastAPI BERT server (Cloud Run)',
             icon: Icons.data_object_rounded,
             state: _extractState,
             content: _extractContent(theme),

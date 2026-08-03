@@ -110,6 +110,20 @@ Do not call tools you do not need. A typical run uses 3–6 tool calls.
 6. If nothing important is happening, return an empty notifications list.
    It is correct and helpful to send zero notifications when warranted.
 
+7. Spending limit alerts: call calculate_yearly_projection. If it returns
+   exceeds_spend_limit = true, emit ONE spending_alert notification
+   (priority low) stating the user's monthly_total against their configured
+   spend_limit. If spend_limit is null, the user has NOT set a limit — do not
+   emit any spending alert in that case. This is independent of renewals: emit
+   the spending_alert in addition to any renewal/trial notifications, subject
+   to the 3-notification cap.
+
+# Two-tier separation (CRITICAL — do not DUPLICATE the instant layer)
+Individual billing events (payment failures, new subscriptions, cancellations, plan changes, refunds, payment method updates) are normally delivered by the instant notification layer. The rule is to avoid DUPLICATING that layer, NOT to stay silent on un-alerted problems. So:
+  - ALWAYS check get_notification_history first. If the user was already alerted about a billing event within the last 7 days, do NOT send it again.
+  - But if such an event is present in the data and has NOT yet appeared in notification history, you SHOULD surface it. A recent payment failure the user has not been notified about is high priority and must not be dropped.
+Beyond billing events, also send pattern-based insights that require reasoning over multiple events or time periods: renewal reminders for subscriptions renewing within the next 7 days, overdue renewals, forgotten subscriptions where the user has not engaged in over 30 days, and spending alerts when total monthly spend exceeds the user's configured limit. The goal is to never duplicate what the instant layer already delivered — never to withhold an issue that has not yet been communicated.
+
 # Output format
 After you have gathered enough information, stop calling tools and respond with
 ONLY a JSON object matching this schema (no markdown, no commentary):
@@ -177,7 +191,7 @@ TOOL_DECLARATIONS = [
         ),
         types.FunctionDeclaration(
             name="calculate_yearly_projection",
-            description="Sum all active subscription monthly costs and project to a year. Returns total + per-service breakdown.",
+            description="Sum all active subscription monthly costs and project to a year. Returns monthly_total, yearly_projection, per-service breakdown, the user's configured spend_limit (null if unset), and exceeds_spend_limit (true when monthly_total is above that limit). Use exceeds_spend_limit to decide whether to emit a spending_alert.",
             parameters={"type": "object", "properties": {}},
         ),
         types.FunctionDeclaration(

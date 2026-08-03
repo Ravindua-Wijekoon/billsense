@@ -1,0 +1,27 @@
+Launching lib/main.dart on Ravindu’s iPhone in release mode...
+Automatically signing iOS for device deployment using specified development team in Xcode project: T4228B226N
+Running Xcode build...                                          
+Xcode build done.                                           1624.3s
+Failed to build iOS app
+Could not build the precompiled application for the device.
+Uncategorized (Xcode): Unable to find a destination matching the provided destination specifier:
+		{ id:00008101-0012581A3C51003A }
+
+	Available destinations for the "Runner" scheme:
+		{ platform:macOS, arch:arm64, variant:Designed for [iPad,iPhone], id:00008132-000410981163801C, name:My Mac }
+		{ platform:iOS, id:dvtdevice-DVTiPhonePlaceholder-iphoneos:placeholder, name:Any iOS Device }
+		{ platform:iOS Simulator, id:dvtdevice-DVTiOSDeviceSimulatorPlaceholder-iphonesimulator:placeholder, name:Any iOS Simulator Device }
+		{ platform:iOS Simulator, arch:arm64, id:FF46BBD7-3D31-4C58-90FA-8ACA0893E0C3, OS:26.2, name:iPad (A16) }
+		{ platform:iOS Simulator, arch:arm64, id:EC0CBF21-47D4-4115-8376-92E0540B132E, OS:26.2, name:iPad Air 11-inch (M3) }
+		{ platform:iOS Simulator, arch:arm64, id:C780D8B5-9E58-4C6F-B720-417A6E028D2D, OS:26.2, name:iPad Air 13-inch (M3) }
+		{ platform:iOS Simulator, arch:arm64, id:5E7BE8B7-2070-4FDC-90C2-1BBD9FCA739B, OS:26.2, name:iPad Pro 11-inch (M5) }
+		{ platform:iOS Simulator, arch:arm64, id:E27F43DC-3348-48F5-8724-AE521555D5E7, OS:26.2, name:iPad Pro 13-inch (M5) }
+		{ platform:iOS Simulator, arch:arm64, id:E9E59489-212F-4277-8A87-7CECAC57577C, OS:26.2, name:iPad mini (A17 Pro) }
+		{ platform:iOS Simulator, arch:arm64, id:3E74771C-C4AD-4F4A-B97B-83C6037360B8, OS:26.2, name:iPhone 16e }
+		{ platform:iOS Simulator, arch:arm64, id:83309C63-14CB-4DC7-8ABB-08ECE711E5FB, OS:26.2, name:iPhone 17 }
+		{ platform:iOS Simulator, arch:arm64, id:9A24BE36-8D86-4A28-AEB4-17EBCD9E5487, OS:26.2, name:iPhone 17 Pro }
+		{ platform:iOS Simulator, arch:arm64, id:D8CC44A7-4AA8-4D42-867F-AC3926609ED9, OS:26.2, name:iPhone 17 Pro Max }
+		{ platform:iOS Simulator, arch:arm64, id:0A5039DC-E5AA-42DB-A1FD-3C930F1F353E, OS:26.2, name:iPhone Air }
+
+
+Error running application on Ravindu’s iPhone.

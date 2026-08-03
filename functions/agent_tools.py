@@ -18,6 +18,7 @@ from typing import Any
 
 import firebase_admin
 from firebase_admin import credentials, firestore
+from google.cloud.firestore_v1 import FieldFilter
 
 
 # ----------------------------------------------------------------------------
@@ -98,15 +99,15 @@ def _parse_renewal_date(date_str: str | None) -> datetime | None:
 
 def _fetch_user_subscriptions(user_id: str) -> list[dict]:
     db = _get_db()
-    docs = db.collection("subscriptions").where("user_id", "==", user_id).stream()
+    docs = db.collection("subscriptions").where(filter=FieldFilter("user_id", "==", user_id)).stream()
     return [{**d.to_dict(), "_doc_id": d.id} for d in docs]
 
 
 def _fetch_user_events(user_id: str, service_name: str | None = None) -> list[dict]:
     db = _get_db()
-    q = db.collection("subscription_events").where("user_id", "==", user_id)
+    q = db.collection("subscription_events").where(filter=FieldFilter("user_id", "==", user_id))
     if service_name:
-        q = q.where("service_name", "==", service_name)
+        q = q.where(filter=FieldFilter("service_name", "==", service_name))
     return [d.to_dict() for d in q.stream()]
 
 
@@ -284,12 +285,31 @@ def calculate_yearly_projection(user_id: str) -> dict:
             }
             monthly_total += monthly
 
+        # User-configured monthly spend limit, set in the app's Settings screen
+        # and stored on the users/{uid} doc as `monthly_spend_limit`. When the
+        # user has not set one (None / <=0), we surface spend_limit=None and the
+        # agent must NOT emit a spending alert — no limit means no opt-in.
+        spend_limit = None
+        try:
+            user_doc = _get_db().collection("users").document(user_id).get()
+            if user_doc.exists:
+                raw_limit = (user_doc.to_dict() or {}).get("monthly_spend_limit")
+                if raw_limit is not None:
+                    parsed_limit = _parse_amount(raw_limit)
+                    spend_limit = parsed_limit if parsed_limit > 0 else None
+        except Exception:
+            spend_limit = None
+
         return {
             "currency": currency or "USD",
             "monthly_total": round(monthly_total, 2),
             "yearly_projection": round(monthly_total * 12, 2),
             "active_subscription_count": len(by_service),
             "by_service": by_service,
+            "spend_limit": spend_limit,
+            "exceeds_spend_limit": (
+                spend_limit is not None and monthly_total > spend_limit
+            ),
         }
     except Exception as e:
         return {"error": f"calculate_yearly_projection failed: {e}"}
@@ -416,7 +436,7 @@ def get_notification_history(user_id: str, days_back: int = 30) -> dict:
         try:
             docs = (
                 db.collection("notifications")
-                .where("user_id", "==", user_id)
+                .where(filter=FieldFilter("user_id", "==", user_id))
                 .stream()
             )
         except Exception:

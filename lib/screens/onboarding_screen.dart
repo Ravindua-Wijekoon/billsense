@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -68,7 +67,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   Future<void> _acceptTerms() async {
     setState(() => _isSaving = true);
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? widget.account.id;
+      final uid = widget.account.id;
       await FirebaseFirestore.instance.collection('users').doc(uid).set({
         'uid': uid,
         'email': widget.account.email,
@@ -117,7 +116,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _declineTerms() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? widget.account.id;
+    final uid = widget.account.id;
     await FirebaseFirestore.instance.collection('users').doc(uid).set({
       'uid': uid,
       'email': widget.account.email,
@@ -540,8 +539,15 @@ class _PhoneMockup extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.receipt_long_rounded,
-              color: Colors.white, size: 36),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.asset(
+              'assets/branding/app_icon.png',
+              width: 40,
+              height: 40,
+              fit: BoxFit.cover,
+            ),
+          ),
           const SizedBox(height: 8),
           Text(
             'BillSense',

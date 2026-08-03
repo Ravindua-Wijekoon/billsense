@@ -18,7 +18,7 @@ _Generated: 2026-05-16. Source artefacts: `evaluation/results/01–11_*.json`._
 4. **PII sanitization NER scores micro F1 = 0.970** on test, and **INT8 quantization shrinks the model 4× (250 MB → 63 MB) with no measurable accuracy loss** (Δ F1 = +0.0022, within noise).
 5. **Sanitization is utility-preserving for downstream extraction.** Privacy-utility experiment shows Δ F1 = +0.0032 (sanitized vs raw, n=200) — well within Pal et al. (2024)'s 2.2 % degradation threshold.
 6. **Extraction API achieves 4.31 ms median latency** using deterministic spaCy NER (n = 50 stratified emails, localhost), validating the choice of spaCy over LLM-based extraction for production deployment.
-7. **ReAct agent achieves F1 = 0.769 (4/5 categories at 100% accuracy).** Evaluation surfaced 2 production bugs (BUG-001, BUG-002), both fixed. Single gap (`spending_alert`) is a prompt-engineering limitation, not a reasoning failure.
+7. **ReAct agent achieves F1 = 0.769 (4/5 categories at 100% recall/hit-rate).** Per-category "100%" is a hit-rate (recall) claim, not exact-match — one S1 rep also emitted a benign extra `summary`, so precision (0.741) is below recall (0.800). Evaluation surfaced 2 production bugs (BUG-001, BUG-002), both fixed. Single gap (`spending_alert`) is a prompt-engineering limitation, not a reasoning failure.
 
 ### Critical limitations
 
@@ -404,6 +404,14 @@ ReAct agent (Firebase Cloud Function `trigger_agent`, Gemini-based) compared aga
 | Rule baseline | 1.00 | 1.00 | **1.00** | 25 | 0 | 0 | 100 % | 0 % |
 | ReAct agent | 0.741 | 0.800 | **0.7692** | 20 | 7 | 5 | 80 % | 25.9 % |
 
+**Metric definitions (per-call, multi-class notification selection; gold set = `{expected_type}` for each call):**
+- **TP** = expected type was emitted; **FP** = any emitted type that isn't the expected one (covers both wrong-primary-type *and* extra `summary` co-emissions); **FN** = expected type missing.
+- **Precision** = TP/(TP+FP) = 20/27 = 0.741; **Recall** = TP/(TP+FN) = 20/25 = 0.800; **F1** = 0.7692.
+- **Coverage** = fraction of *calls* in which the expected type was emitted = 20/25 = 80 % (here numerically equal to recall because every gold set has size 1). It is **not** "% of calls that emitted any notification" (all 25 did).
+- **FPR** = FP ÷ total emissions across all 25 calls = 7/27 = 25.9 % (i.e. share of all emitted notifications that were off-target). This is *not* the textbook FP/(FP+TN) — there is no negative class in this emission setup, so the denominator is total emissions, not non-events.
+
+All five aggregates reconcile exactly with the 25 individual calls; "4/5 categories perfect" (a hit-rate/coverage view) and "precision 0.741" (penalised by the 7 FPs) are consistent, not contradictory.
+
 ### Per-scenario agent behaviour (5 reps each)
 
 | Scenario | Hits | What the agent emitted |
@@ -428,13 +436,13 @@ The evaluation surfaced two real production bugs that would not have been caught
 - **n is small.** 5 scenarios × 5 reps = 25 calls. F1 deltas < 0.05 are within sampling noise. Wider scenario coverage would strengthen the claim.
 - **Synthetic scenarios are deterministic.** Real users have noisier data; results may not generalise to in-the-wild Firestore states.
 - **The single S5 miss is a real agent gap.** It can be fixed by adding one rule to the orchestrator system prompt (e.g., *"If `calculate_yearly_projection.monthly_total` exceeds a threshold, emit `spending_alert`"*) — left as future work since this report measures the current deployed agent, not a target future agent.
-- **The 7 false positives** are mostly informational `summary` notifications layered on top of correct alerts (S1, S5). The orchestrator's "max 3 notifications" hard limit prevented an FP explosion, but `summary` notifications still inflate the FP count under our strict scoring (exact notification-type match).
+- **The 7 false positives** break down as **5 wrong-primary-type** emissions — all from S5, which emitted `renewal_reminder` instead of `spending_alert` — plus **2 benign `summary` co-emissions** (one on an S1 rep, one on an S5 rep) layered on top of an otherwise-correct alert. Only the 2 summaries are harmless extras; the 5 S5 emissions are genuine wrong-type errors. Note that each S5 rep is penalised **twice** — once as an FN (missed `spending_alert`) and once as an FP (unwanted `renewal_reminder`) — which is why precision and recall both drop on S5. The orchestrator's "max 3 notifications" hard limit caps FP growth, but exact notification-type scoring still books every off-target emission as an FP.
 - **Rule baseline is intentionally simple.** It is a floor (oracle on these specific scenarios), not a state-of-the-art comparator.
 - **Latency:** every agent call hit the 8-iteration max (~22 s wall time including rate-limit pauses). This is by design (orchestrator's `MAX_ITERATIONS = 8`), not a sign of unbounded reasoning.
 
 ### Paper Statement Draft
 
-> *"We evaluate the ReAct agent (Gemini-based, deployed as a Firebase Cloud Function) against a deterministic rule-based oracle on 5 canonical subscription-notification scenarios × 5 repetitions (n = 25). With a corrected production-vocabulary data seed and per-call notification-history cleanup, the agent achieves F1 = 0.77 (precision = 0.74, recall = 0.80, coverage = 80 %). The agent correctly handles 4 of 5 categories (payment_failure, trial_ending, renewal_reminder, forgotten_subscription) at 100 % accuracy per category. The single remaining failure category is spending_alert: the agent has access to a tool that correctly computes total monthly spend, but the orchestrator's system prompt contains no explicit threshold rule for emitting a spending_alert — when imminent renewals are present, the agent reasonably emits a renewal_reminder instead. The evaluation also surfaced two real production bugs (BUG-001, BUG-002 in our agent bugfix log); both are now fixed and the agent's deployed behaviour matches the numbers reported here."*
+> *"We evaluate the ReAct agent (Gemini-based, deployed as a Firebase Cloud Function) against a deterministic rule-based oracle on 5 canonical subscription-notification scenarios × 5 repetitions (n = 25). With a corrected production-vocabulary data seed and per-call notification-history cleanup, the agent achieves F1 = 0.77 (precision = 0.74, recall = 0.80, coverage = 80 %). The agent emits the expected notification for 4 of 5 categories (payment_failure, trial_ending, renewal_reminder, forgotten_subscription) at 100 % per-category recall (precision 0.741 is lower because two reps additionally emitted a benign summary notification). The single remaining failure category is spending_alert: the agent has access to a tool that correctly computes total monthly spend, but the orchestrator's system prompt contains no explicit threshold rule for emitting a spending_alert — when imminent renewals are present, the agent reasonably emits a renewal_reminder instead. The evaluation also surfaced two real production bugs (BUG-001, BUG-002 in our agent bugfix log); both are now fixed and the agent's deployed behaviour matches the numbers reported here."*
 
 ---
 

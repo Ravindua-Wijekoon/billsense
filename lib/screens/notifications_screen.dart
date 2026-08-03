@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -64,20 +66,183 @@ Color _priorityColor(String p) => switch (p) {
       _ => const Color(0xFF059669),
     };
 
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key, required this.userId});
 
   final String userId;
 
   @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  /// Read ("Earlier") notifications fetched per scroll batch. Unread are
+  /// always loaded in full and never paginated.
+  static const _pageSize = 20;
+
+  final ScrollController _scrollController = ScrollController();
+
+  /// All unread notifications, shown at once under "New". Driven by a live
+  /// Firestore stream so newly-arrived alerts appear without a manual refresh.
+  final List<AppNotification> _unread = [];
+  StreamSubscription<QuerySnapshot>? _unreadSub;
+  bool _unreadLoaded = false;
+
+  /// Read notifications, paginated in batches under "Earlier".
+  final List<AppNotification> _read = [];
+
+  DocumentSnapshot? _lastReadDoc;
+  bool _isLoadingMore = false;
+  bool _hasMoreRead = true;
+  bool _initialLoadDone = false;
+  Object? _error;
+
+  String get userId => widget.userId;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+    _subscribeUnread();
+    _loadReadInitial();
+  }
+
+  @override
+  void dispose() {
+    _unreadSub?.cancel();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    // Trigger the next batch a little before the very bottom for a seamless feel.
+    if (pos.pixels >= pos.maxScrollExtent - 300) {
+      _loadMoreRead();
+    }
+  }
+
+  /// Live stream of all unread notifications (shown in full under "New").
+  void _subscribeUnread() {
+    _unreadSub = FirebaseFirestore.instance
+        .collection('notifications')
+        .where('user_id', isEqualTo: userId)
+        // Show every alert the user hasn't read, regardless of push-delivery
+        // status. The server uses 'status' for delivery too ('pending' →
+        // 'sent'/'failed_to_push'), but none of that should hide an alert —
+        // only 'read' moves it to "Earlier". (On iOS push always fails, yet the
+        // alert must still appear here.) A Firestore inequality filter requires
+        // the first orderBy to be on that field, so we order by status then
+        // created_at and re-sort by recency client-side in _onUnreadSnapshot.
+        .where('status', isNotEqualTo: 'read')
+        .orderBy('status')
+        .orderBy('created_at', descending: true)
+        .snapshots()
+        .listen(_onUnreadSnapshot, onError: (Object e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _unreadLoaded = true;
+      });
+    });
+  }
+
+  void _onUnreadSnapshot(QuerySnapshot snap) {
+    if (!mounted) return;
+    // Exclude any item already moved to "Earlier" locally, so a just-read card
+    // can't briefly reappear under "New" if the stream lags the write.
+    final readIds = _read.map((n) => n.id).toSet();
+    setState(() {
+      _unread
+        ..clear()
+        ..addAll(snap.docs
+            .map(AppNotification.fromFirestore)
+            .where((n) => !readIds.contains(n.id)))
+        // Query is ordered by status first (required by the inequality filter),
+        // so re-sort by recency for display: newest alert on top.
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      _unreadLoaded = true;
+      _error = null;
+    });
+  }
+
+  /// First page of read ("Earlier") notifications on screen open.
+  Future<void> _loadReadInitial() async {
+    await _loadMoreRead(force: true);
+    if (mounted) setState(() => _initialLoadDone = true);
+  }
+
+  Future<void> _loadMoreRead({bool force = false}) async {
+    if (!force && (_isLoadingMore || !_hasMoreRead)) return;
+    if (_isLoadingMore) return;
+    setState(() => _isLoadingMore = true);
+
+    try {
+      Query query = FirebaseFirestore.instance
+          .collection('notifications')
+          .where('user_id', isEqualTo: userId)
+          .where('status', isEqualTo: 'read')
+          .orderBy('created_at', descending: true)
+          .limit(_pageSize);
+      if (_lastReadDoc != null) {
+        query = query.startAfterDocument(_lastReadDoc!);
+      }
+
+      final snap = await query.get();
+      final docs = snap.docs;
+      if (docs.isNotEmpty) {
+        _lastReadDoc = docs.last;
+        _read.addAll(docs.map(AppNotification.fromFirestore));
+      }
+      if (docs.length < _pageSize) _hasMoreRead = false;
+      _error = null;
+    } catch (e) {
+      _error = e;
+    } finally {
+      if (mounted) setState(() => _isLoadingMore = false);
+    }
+  }
+
+  Future<void> _refresh() async {
+    // Unread is live via the stream; pull-to-refresh only resets the paginated
+    // "Earlier" list back to its first page.
+    setState(() {
+      _read.clear();
+      _lastReadDoc = null;
+      _hasMoreRead = true;
+      _initialLoadDone = false;
+      _error = null;
+    });
+    await _loadReadInitial();
+  }
+
+  /// Move a notification from "New" to "Earlier" locally so the card restyles
+  /// without a full reload.
+  void _markItemRead(String id) {
+    final idx = _unread.indexWhere((n) => n.id == id);
+    if (idx == -1) return;
+    setState(() {
+      final moved = _unread.removeAt(idx).copyWith(status: 'read');
+      _read.insert(0, moved);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
-      body: CustomScrollView(
-        slivers: [
-          _buildAppBar(context),
-          _buildBody(),
-        ],
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        color: const Color(0xFF1D4ED8),
+        child: CustomScrollView(
+          controller: _scrollController,
+          slivers: [
+            _buildAppBar(context),
+            ..._buildBody(),
+          ],
+        ),
       ),
     );
   }
@@ -163,102 +328,151 @@ class NotificationsScreen extends StatelessWidget {
         ),
       ),
       actions: [
-        _MarkAllReadButton(userId: userId),
+        _MarkAllReadButton(userId: userId, onDone: _refresh),
         const SizedBox(width: 8),
       ],
     );
   }
 
-  Widget _buildBody() {
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('notifications')
-          .where('user_id', isEqualTo: userId)
-          .orderBy('created_at', descending: true)
-          .limit(50)
-          .snapshots(),
-      builder: (context, snap) {
-        if (snap.connectionState == ConnectionState.waiting) {
-          return const SliverFillRemaining(
-            child: _LoadingState(),
-          );
-        }
-        if (snap.hasError) {
-          return SliverFillRemaining(
-            child: _ErrorState(error: snap.error.toString()),
-          );
-        }
+  List<Widget> _buildBody() {
+    // First load in progress — nothing to show yet.
+    if ((!_initialLoadDone || !_unreadLoaded) && _unread.isEmpty && _read.isEmpty) {
+      return const [SliverFillRemaining(child: _LoadingState())];
+    }
 
-        final docs = snap.data?.docs ?? [];
-        if (docs.isEmpty) {
-          return const SliverFillRemaining(child: _EmptyState());
-        }
+    // First load failed with no cached items.
+    if (_error != null && _unread.isEmpty && _read.isEmpty) {
+      return [
+        SliverFillRemaining(child: _ErrorState(error: _error.toString())),
+      ];
+    }
 
-        final notifications =
-            docs.map(AppNotification.fromFirestore).toList();
+    if (_unread.isEmpty && _read.isEmpty) {
+      return const [SliverFillRemaining(child: _EmptyState())];
+    }
 
-        final unread =
-            notifications.where((n) => !n.isRead).toList();
-        final read = notifications.where((n) => n.isRead).toList();
+    final unread = _unread;
+    final read = _read;
 
-        return SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              if (unread.isNotEmpty) ...[
-                _SectionHeader(
-                  title: 'New',
-                  count: unread.length,
-                  color: const Color(0xFF1D4ED8),
-                ),
-                ...unread.map((n) => _NotificationCard(
-                      notification: n,
-                      userId: userId,
-                    )),
-              ],
-              if (read.isNotEmpty) ...[
-                _SectionHeader(
-                  title: 'Earlier',
-                  count: read.length,
-                  color: const Color(0xFF94A3B8),
-                ),
-                ...read.map((n) => _NotificationCard(
-                      notification: n,
-                      userId: userId,
-                    )),
-              ],
-            ]),
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        sliver: SliverList(
+          delegate: SliverChildListDelegate([
+            if (unread.isNotEmpty) ...[
+              _SectionHeader(
+                title: 'New',
+                count: unread.length,
+                color: const Color(0xFF1D4ED8),
+              ),
+              ...unread.map((n) => _NotificationCard(
+                    notification: n,
+                    userId: userId,
+                    onRead: () => _markItemRead(n.id),
+                  )),
+            ],
+            if (read.isNotEmpty) ...[
+              _SectionHeader(
+                title: 'Earlier',
+                count: read.length,
+                color: const Color(0xFF94A3B8),
+              ),
+              ...read.map((n) => _NotificationCard(
+                    notification: n,
+                    userId: userId,
+                    onRead: () => _markItemRead(n.id),
+                  )),
+            ],
+          ]),
+        ),
+      ),
+      SliverToBoxAdapter(child: _buildFooter()),
+    ];
+  }
+
+  Widget _buildFooter() {
+    if (_isLoadingMore) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 28),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Color(0xFF1D4ED8),
+            ),
           ),
-        );
-      },
-    );
+        ),
+      );
+    }
+    if (!_hasMoreRead) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        child: Center(
+          child: Text(
+            "You're all caught up",
+            style: GoogleFonts.spaceGrotesk(
+              fontSize: 12,
+              color: const Color(0xFF94A3B8),
+            ),
+          ),
+        ),
+      );
+    }
+    return const SizedBox(height: 24);
   }
 }
 
-class _MarkAllReadButton extends StatelessWidget {
-  const _MarkAllReadButton({required this.userId});
+class _MarkAllReadButton extends StatefulWidget {
+  const _MarkAllReadButton({required this.userId, this.onDone});
   final String userId;
+  final Future<void> Function()? onDone;
 
-  Future<void> _markAll(BuildContext context) async {
-    final snap = await FirebaseFirestore.instance
-        .collection('notifications')
-        .where('user_id', isEqualTo: userId)
-        .where('status', isEqualTo: 'pending')
-        .get();
+  @override
+  State<_MarkAllReadButton> createState() => _MarkAllReadButtonState();
+}
 
-    final batch = FirebaseFirestore.instance.batch();
-    for (final doc in snap.docs) {
-      batch.update(doc.reference, {'status': 'read'});
+class _MarkAllReadButtonState extends State<_MarkAllReadButton> {
+  bool _loading = false;
+
+  Future<void> _markAll() async {
+    if (_loading) return;
+    setState(() => _loading = true);
+    try {
+      // Use whereIn instead of isNotEqualTo to avoid requiring a separate
+      // composite index (the != operator needs its own index distinct from
+      // the one the unread stream uses).
+      final snap = await FirebaseFirestore.instance
+          .collection('notifications')
+          .where('user_id', isEqualTo: widget.userId)
+          .where('status', whereIn: ['pending', 'sent', 'failed_to_push'])
+          .get();
+
+      if (snap.docs.isNotEmpty) {
+        final batch = FirebaseFirestore.instance.batch();
+        for (final doc in snap.docs) {
+          batch.update(doc.reference, {'status': 'read'});
+        }
+        await batch.commit();
+      }
+
+      await widget.onDone?.call();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to mark all read: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    await batch.commit();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Mirror the dashboard header's "Sync" pill so header actions stay
-    // consistent and legible on the dark gradient.
     return Pressable(
-      onTap: () => _markAll(context),
+      onTap: _loading ? null : () { _markAll(); },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
@@ -269,7 +483,16 @@ class _MarkAllReadButton extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.done_all_rounded, color: Colors.white, size: 14),
+            _loading
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.done_all_rounded, color: Colors.white, size: 14),
             const SizedBox(width: 5),
             Text(
               'Mark all read',
@@ -339,13 +562,16 @@ class _NotificationCard extends StatelessWidget {
   const _NotificationCard({
     required this.notification,
     required this.userId,
+    this.onRead,
   });
 
   final AppNotification notification;
   final String userId;
+  final VoidCallback? onRead;
 
   Future<void> _markRead() async {
     if (notification.isRead) return;
+    onRead?.call();
     await FirebaseFirestore.instance
         .collection('notifications')
         .doc(notification.id)

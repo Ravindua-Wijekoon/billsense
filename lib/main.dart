@@ -9,6 +9,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -43,8 +46,33 @@ import 'widgets/pressable.dart';
 // into their platform folders before building.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// When the app process started — used to keep the native splash visible for a
+/// minimum duration so it doesn't flash by on fast devices.
+DateTime? _appLaunchedAt;
+
+/// Minimum time the splash stays on screen before we remove it.
+const _minSplashVisible = Duration(milliseconds: 300);
+
+/// Remove the native splash, but not before [_minSplashVisible] has elapsed
+/// since launch. On a fast cold start this holds the splash long enough to be
+/// seen; on a slow start it removes immediately (no added delay).
+Future<void> _removeSplashAfterMinDuration() async {
+  final launchedAt = _appLaunchedAt;
+  if (launchedAt != null) {
+    final remaining = _minSplashVisible - DateTime.now().difference(launchedAt);
+    if (remaining > Duration.zero) {
+      await Future.delayed(remaining);
+    }
+  }
+  FlutterNativeSplash.remove();
+}
+
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  _appLaunchedAt = DateTime.now();
+  final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  // Keep the native splash on screen until the launch auth check finishes
+  // (removed in WelcomeScreen once we know where to route).
+  FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
 
   // Load runtime config (e.g. EXTRACTION_API_URL). Non-fatal if missing —
   // services fall back to their built-in defaults.
@@ -79,6 +107,7 @@ class BillSenseApp extends StatelessWidget {
     );
 
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: scaffoldMessengerKey,
       title: 'BillSense',
       theme: ThemeData(
@@ -125,6 +154,30 @@ class BillSenseApp extends StatelessWidget {
   }
 }
 
+/// Full-screen splash whose logo scales to the device screen size. Bridges from
+/// the brief native splash (plain colour) and stays up during the launch auth
+/// check, so it looks consistent on any screen size or aspect ratio.
+class _SplashView extends StatelessWidget {
+  const _SplashView();
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    return Scaffold(
+      backgroundColor: const Color(0xFF000000),
+      body: Center(
+        child: Image.asset(
+          'assets/branding/splash_logo.png',
+          // Scale proportionally to the screen — ~60% of width, capped so it
+          // doesn't get oversized on tablets/landscape.
+          width: (width * 0.6).clamp(0.0, 420.0),
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+}
+
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key, required this.gmailService});
 
@@ -138,15 +191,40 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   bool _isConnecting = false;
   String? _errorMessage;
 
+  /// True while we check for an existing session on launch. The "Continue with
+  /// Google" page is hidden until we confirm the user is NOT signed in, so a
+  /// returning user goes straight into the app without seeing it.
+  bool _checkingAuth = true;
+
   @override
   void initState() {
     super.initState();
+    // Hand off from the OS native splash to our responsive Flutter splash as
+    // soon as the first frame is painted. The Flutter splash scales the logo to
+    // the device screen (the native Android 12+ splash can only show a fixed,
+    // circle-clipped icon), and it stays visible through the auth check below.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FlutterNativeSplash.remove();
+    });
     _attemptSilentSignIn();
   }
 
   Future<void> _attemptSilentSignIn() async {
-    final account = await widget.gmailService.signInSilently();
-    if (!mounted || account == null) return;
+    GoogleSignInAccount? account;
+    try {
+      account = await widget.gmailService.signInSilently();
+    } catch (_) {
+      account = null;
+    }
+    if (!mounted) return;
+    if (account == null) {
+      // No existing session — reveal the connect page and drop the splash.
+      setState(() => _checkingAuth = false);
+      await _removeSplashAfterMinDuration();
+      return;
+    }
+    // Signed in already — route into the app. The native splash stays up until
+    // _goToInbox navigates to the destination screen.
     _goToInbox();
   }
 
@@ -173,7 +251,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Future<void> _goToInbox() async {
     final account = widget.gmailService.currentAccount;
     if (account == null) return;
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? account.id;
+    // Canonical user key: the stable Google account id, identical across
+    // devices and available immediately after sign-in. Never the Firebase
+    // uid, whose presence depends on auth timing and would diverge from
+    // account.id, re-keying (and thus duplicating) every Firestore doc.
+    final uid = account.id;
 
     await AuditLogService.log(
       userId: uid,
@@ -185,6 +267,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     await registerBackgroundSync(uid);
 
     final done = await FirestoreService().hasCompletedOnboarding(uid);
+    if (!mounted) return;
+    // Destination is ready — drop the native splash as we navigate (held for a
+    // minimum visible duration so it doesn't flash by on fast devices).
+    await _removeSplashAfterMinDuration();
     if (!mounted) return;
     if (!done) {
       final gmailService = widget.gmailService;
@@ -221,6 +307,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // While checking for an existing session, show the responsive Flutter splash
+    // (logo scaled to the device screen). Shown until we either route into the
+    // app or reveal the connect page below.
+    if (_checkingAuth) {
+      return const _SplashView();
+    }
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -320,12 +413,16 @@ class _HeroSection extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.receipt_long_rounded,
-                        size: 48,
-                        color: Colors.white.withValues(alpha: 0.95),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Image.asset(
+                          'assets/branding/app_icon.png',
+                          width: 76,
+                          height: 76,
+                          fit: BoxFit.cover,
+                        ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Text(
                         'BillSense',
                         style: GoogleFonts.spaceGrotesk(
@@ -565,6 +662,8 @@ class EmailListScreen extends StatefulWidget {
 }
 
 class _EmailListScreenState extends State<EmailListScreen> {
+  static const int _pageSize = 20;
+
   bool _isLoading = true;
   bool _isRefreshing = false;
   String? _errorMessage;
@@ -573,9 +672,16 @@ class _EmailListScreenState extends State<EmailListScreen> {
   int _loadedCount = 0;
   int _totalCount = 0;
 
+  // Batched (20-at-a-time) lazy loading.
+  final ScrollController _scrollController = ScrollController();
+  String? _nextPageToken;
+  bool _isLoadingMore = false;
+  bool _hasMore = true;
+
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _loadMessages();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 60),
@@ -586,28 +692,38 @@ class _EmailListScreenState extends State<EmailListScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     super.dispose();
   }
 
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    // Load the next batch a little before the very bottom for a seamless feel.
+    if (pos.pixels >= pos.maxScrollExtent - 400) {
+      _loadMore();
+    }
+  }
+
+  /// Loads the first page (newest [_pageSize] emails).
   Future<void> _loadMessages() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _loadedCount = 0;
       _totalCount = 0;
+      _nextPageToken = null;
+      _hasMore = true;
     });
     try {
-      final messages = await widget.gmailService.fetchLatest(
-        onProgress: (loaded, total) {
-          if (!mounted) return;
-          setState(() {
-            _loadedCount = loaded;
-            _totalCount = total;
-          });
-        },
-      );
+      final page = await widget.gmailService.fetchPage(pageSize: _pageSize);
       if (!mounted) return;
-      setState(() => _messages = messages);
+      setState(() {
+        _messages = page.messages;
+        _nextPageToken = page.nextPageToken;
+        _hasMore = page.nextPageToken != null;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() => _errorMessage = 'Unable to load emails. ${error.toString()}');
@@ -616,22 +732,47 @@ class _EmailListScreenState extends State<EmailListScreen> {
     }
   }
 
+  /// Loads the next page (20 more) and appends it.
+  Future<void> _loadMore() async {
+    if (_isLoadingMore || !_hasMore || _nextPageToken == null) return;
+    setState(() => _isLoadingMore = true);
+    try {
+      final page = await widget.gmailService.fetchPage(
+        pageToken: _nextPageToken,
+        pageSize: _pageSize,
+      );
+      if (!mounted) return;
+      final existing = _messages.map((m) => m.id).toSet();
+      setState(() {
+        _messages = [
+          ..._messages,
+          ...page.messages.where((m) => !existing.contains(m.id)),
+        ];
+        _nextPageToken = page.nextPageToken;
+        _hasMore = page.nextPageToken != null;
+      });
+    } catch (_) {
+      // Keep what we have; the user can scroll again to retry.
+    } finally {
+      if (mounted) setState(() => _isLoadingMore = false);
+    }
+  }
+
   Future<void> _refreshMessages({required bool showNotifications}) async {
     if (_isRefreshing) return;
     _isRefreshing = true;
     try {
-      final messages = await widget.gmailService.refresh(
+      // Re-fetch the newest page and merge any new emails at the top, keeping
+      // already-loaded older pages (and the scroll position) intact.
+      final newest = await widget.gmailService.refresh(
         showNotifications: showNotifications,
-        onProgress: (loaded, total) {
-          if (!mounted) return;
-          setState(() {
-            _loadedCount = loaded;
-            _totalCount = total;
-          });
-        },
       );
       if (!mounted) return;
-      setState(() => _messages = messages);
+      final existing = _messages.map((m) => m.id).toSet();
+      final fresh = newest.where((m) => !existing.contains(m.id)).toList();
+      if (fresh.isNotEmpty) {
+        setState(() => _messages = [...fresh, ..._messages]);
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _errorMessage = 'Unable to refresh. ${error.toString()}');
@@ -705,17 +846,54 @@ class _EmailListScreenState extends State<EmailListScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       body: CustomScrollView(
+        controller: _scrollController,
         slivers: [
           _buildHeader(),
           if (_isLoading)
             SliverFillRemaining(child: _buildLoader())
           else if (_errorMessage != null)
             SliverFillRemaining(child: _buildError())
-          else
+          else ...[
             _buildList(),
+            if (_messages.isNotEmpty)
+              SliverToBoxAdapter(child: _buildListFooter()),
+          ],
         ],
       ),
     );
+  }
+
+  Widget _buildListFooter() {
+    if (_isLoadingMore) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 4, 16, 120),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Color(0xFF059669),
+            ),
+          ),
+        ),
+      );
+    }
+    if (!_hasMore) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+        child: Center(
+          child: Text(
+            'No more emails',
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: const Color(0xFF94A3B8),
+            ),
+          ),
+        ),
+      );
+    }
+    return const SizedBox(height: 100);
   }
 
   Widget _buildHeader() {
@@ -921,7 +1099,7 @@ class _EmailListScreenState extends State<EmailListScreen> {
     }
 
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, i) => _EmailCard(
@@ -1108,6 +1286,41 @@ class _EmailCard extends StatelessWidget {
   }
 }
 
+/// Fetches the Gmail message [emailId] and opens it in the in-app email viewer.
+/// Shows a brief loading overlay while fetching and a SnackBar on failure (e.g.
+/// the message was deleted in Gmail or access was revoked).
+Future<void> openEmailInApp(
+  BuildContext context,
+  GmailService gmailService,
+  String emailId,
+) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+
+  // Lightweight blocking spinner while we fetch the single message.
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: Colors.black26,
+    builder: (_) => const Center(
+      child: CircularProgressIndicator(color: Color(0xFF1D4ED8)),
+    ),
+  );
+
+  try {
+    final message = await gmailService.fetchMessageById(emailId);
+    navigator.pop(); // dismiss the spinner
+    navigator.push(
+      MaterialPageRoute(builder: (_) => EmailDetailScreen(message: message)),
+    );
+  } catch (_) {
+    navigator.pop(); // dismiss the spinner
+    messenger.showSnackBar(
+      const SnackBar(content: Text("Couldn't open this email.")),
+    );
+  }
+}
+
 class EmailDetailScreen extends StatefulWidget {
   const EmailDetailScreen({super.key, required this.message});
 
@@ -1118,12 +1331,9 @@ class EmailDetailScreen extends StatefulWidget {
 }
 
 class _EmailDetailScreenState extends State<EmailDetailScreen> {
-  bool _showDeveloper = false;
-
   @override
   Widget build(BuildContext context) {
     final msg = widget.message;
-    final modelInput = buildModelInput(msg);
     final initials =
         msg.fromName.isNotEmpty ? msg.fromName[0].toUpperCase() : '?';
     const avatarColor = Color(0xFF059669);
@@ -1174,27 +1384,6 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
-                        ),
-                      ),
-                      Pressable(
-                        onTap: () async {
-                          await Clipboard.setData(
-                              ClipboardData(text: modelInput));
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text('Model input copied to clipboard')),
-                          );
-                        },
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.copy_rounded,
-                              color: Colors.white, size: 16),
                         ),
                       ),
                     ],
@@ -1325,99 +1514,30 @@ class _EmailDetailScreenState extends State<EmailDetailScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                // Body card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: SelectableText(
-                    msg.bodyPlain.trim().isEmpty
-                        ? '(No plain text content)'
-                        : msg.bodyPlain.trim(),
-                    style: GoogleFonts.inter(
-                      fontSize: 14,
-                      color: const Color(0xFF334155),
-                      height: 1.6,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Developer section (collapsible)
-                Pressable(
-                  onTap: () =>
-                      setState(() => _showDeveloper = !_showDeveloper),
+                // Body card — render the email exactly like Gmail (its own
+                // HTML + inline styles) when available; fall back to plain text.
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF7C3AED).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.code_rounded,
-                              size: 17, color: Color(0xFF7C3AED)),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Developer · Model input',
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF334155),
+                    width: double.infinity,
+                    color: Colors.white,
+                    child: msg.bodyHtml != null
+                        ? _EmailHtmlBody(html: msg.bodyHtml!)
+                        : Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: SelectableText(
+                              msg.bodyPlain.trim().isEmpty
+                                  ? '(No content)'
+                                  : msg.bodyPlain.trim(),
+                              style: GoogleFonts.inter(
+                                fontSize: 14,
+                                color: const Color(0xFF334155),
+                                height: 1.6,
+                              ),
                             ),
                           ),
-                        ),
-                        Icon(
-                          _showDeveloper
-                              ? Icons.expand_less_rounded
-                              : Icons.expand_more_rounded,
-                          color: const Color(0xFF94A3B8),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
-
-                if (_showDeveloper) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: SelectableText(
-                      modelInput,
-                      style: GoogleFonts.sourceCodePro(
-                        fontSize: 12,
-                        color: const Color(0xFF34D399),
-                        height: 1.5,
-                      ),
-                    ),
-                  ),
-                ],
               ]),
             ),
           ),
@@ -1500,6 +1620,25 @@ class GmailService {
     return account;
   }
 
+  /// Fetches a single Gmail message by its id and returns it as an
+  /// [EmailMessage]. Used to open the original email behind a subscription
+  /// event in the in-app viewer.
+  Future<EmailMessage> fetchMessageById(String id) async {
+    final account = await _ensureAccount(interactive: false);
+    if (account == null) {
+      throw StateError(
+        'Gmail permission required. Please sign out and reconnect.',
+      );
+    }
+
+    final headers = await account.authHeaders;
+    final authClient = GoogleAuthClient(headers);
+    final gmailApi = gmail.GmailApi(authClient);
+
+    final message = await gmailApi.users.messages.get('me', id, format: 'full');
+    return EmailMessage.fromGmail(message);
+  }
+
   Future<List<EmailMessage>> fetchLatest({
     void Function(int loaded, int total)? onProgress,
   }) async {
@@ -1554,7 +1693,7 @@ class GmailService {
         onProgress?.call(messages.length, messageIds.length);
       }
 
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? account.id;
+      final uid = account.id;
       await AuditLogService.log(
         userId: uid,
         action: AuditAction.gmailEmailsFetched,
@@ -1571,16 +1710,92 @@ class GmailService {
     }
   }
 
+  /// Fetch a single page of inbox emails for batched/lazy loading.
+  ///
+  /// Pass [pageToken] = null for the first (newest) page; use the returned
+  /// [EmailPage.nextPageToken] to fetch the following page. A null next token
+  /// means there are no more emails.
+  Future<EmailPage> fetchPage({
+    String? pageToken,
+    int pageSize = 20,
+    void Function(int loaded, int total)? onProgress,
+  }) async {
+    final account = await _ensureAccount(interactive: false);
+    if (account == null) {
+      throw StateError(
+        'Gmail permission required. Please sign out and reconnect.',
+      );
+    }
+
+    final headers = await account.authHeaders;
+    final authClient = GoogleAuthClient(headers);
+    final gmailApi = gmail.GmailApi(authClient);
+
+    try {
+      final response = await gmailApi.users.messages.list(
+        'me',
+        maxResults: pageSize,
+        labelIds: ['INBOX'],
+        pageToken: pageToken,
+      );
+      final ids = <String>[
+        for (final ref in response.messages ?? [])
+          if (ref.id != null) ref.id!,
+      ];
+
+      // Fetch this page's full message bodies concurrently.
+      final results = await Future.wait(
+        ids.map((id) => gmailApi.users.messages.get('me', id, format: 'full')),
+      );
+      final messages = <EmailMessage>[
+        for (final msg in results) EmailMessage.fromGmail(msg),
+      ];
+      onProgress?.call(messages.length, messages.length);
+
+      // Audit only the first/newest page so scrolling doesn't spam the log.
+      if (pageToken == null) {
+        final uid = account.id;
+        await AuditLogService.log(
+          userId: uid,
+          action: AuditAction.gmailEmailsFetched,
+          metadata: {
+            'email_count': messages.length,
+            'scope': 'gmail.readonly',
+            'label': 'INBOX',
+            'paged': true,
+          },
+        );
+      }
+
+      final next = response.nextPageToken;
+      return EmailPage(
+        messages: messages,
+        nextPageToken: (next != null && next.isNotEmpty) ? next : null,
+      );
+    } finally {
+      authClient.close();
+    }
+  }
+
   Future<List<EmailMessage>> refresh({
     required bool showNotifications,
     void Function(int loaded, int total)? onProgress,
   }) async {
-    final messages = await fetchLatest(onProgress: onProgress);
+    // Auto-refresh checks only the newest page for new mail.
+    final page = await fetchPage(onProgress: onProgress);
     if (showNotifications) {
-      await _notificationService.notifyNewMessages(messages);
+      await _notificationService.notifyNewMessages(page.messages);
     }
-    return messages;
+    return page.messages;
   }
+}
+
+/// One page of inbox emails plus the cursor for the next page.
+class EmailPage {
+  EmailPage({required this.messages, required this.nextPageToken});
+
+  final List<EmailMessage> messages;
+  final String? nextPageToken;
 }
 
 class GoogleAuthClient extends http.BaseClient {
@@ -1607,6 +1822,7 @@ class NotificationService {
 
   Future<void> initialize() async {
     const settings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
@@ -1629,6 +1845,13 @@ class NotificationService {
         'New email: ${message.subject}',
         'From: ${message.fromName}',
         const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'new_email',
+            'New email',
+            channelDescription: 'Notifications about newly detected emails',
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
           iOS: DarwinNotificationDetails(),
         ),
       );
@@ -1637,6 +1860,122 @@ class NotificationService {
     await prefs.setStringList(
       'seen_message_ids',
       messages.map((m) => m.id).toList(),
+    );
+  }
+}
+
+/// Renders an email's HTML body in an auto-sized WebView so it looks just like
+/// it does in a real mail client (its own inline styles, images, and layout).
+/// The WebView grows to fit its content height, so the whole detail page scrolls
+/// as one and the email body never needs its own scrollbar.
+class _EmailHtmlBody extends StatefulWidget {
+  const _EmailHtmlBody({required this.html});
+
+  final String html;
+
+  @override
+  State<_EmailHtmlBody> createState() => _EmailHtmlBodyState();
+}
+
+class _EmailHtmlBodyState extends State<_EmailHtmlBody> {
+  late final WebViewController _controller;
+  double _height = 220; // placeholder until the real content height arrives
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.white)
+      ..addJavaScriptChannel(
+        'FlutterHeight',
+        onMessageReceived: (msg) {
+          final h = double.tryParse(msg.message);
+          if (h != null && h > 0 && mounted) {
+            setState(() {
+              _height = h;
+              _loaded = true;
+            });
+          }
+        },
+      )
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (req) async {
+            // Allow the initial HTML document to render in-place.
+            final u = req.url;
+            if (!_loaded || u == 'about:blank' || u.startsWith('data:')) {
+              return NavigationDecision.navigate;
+            }
+            // A tapped link: open it in the system browser (like Gmail) instead
+            // of navigating away inside the in-app email viewer.
+            final uri = Uri.tryParse(u);
+            if (uri != null && await canLaunchUrl(uri)) {
+              await launchUrl(uri, mode: LaunchMode.externalApplication);
+            }
+            return NavigationDecision.prevent;
+          },
+        ),
+      )
+      ..loadHtmlString(_wrapHtml(widget.html));
+  }
+
+  /// Wrap the email HTML with a mobile viewport + fluid images (the same kind of
+  /// normalization Gmail applies) while preserving the email's own CSS. A small
+  /// script reports the rendered height back so the WebView can size itself.
+  String _wrapHtml(String html) {
+    return '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body {
+    margin: 0;
+    padding: 14px;
+    background: #ffffff;
+    -webkit-text-size-adjust: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1f2937;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  img { max-width: 100% !important; height: auto; }
+  table { max-width: 100% !important; }
+</style>
+</head>
+<body>
+$html
+<script>
+  function reportHeight() {
+    var h = Math.max(
+      document.body.scrollHeight,
+      document.documentElement.scrollHeight,
+      document.body.offsetHeight
+    );
+    if (window.FlutterHeight) { FlutterHeight.postMessage(String(h)); }
+  }
+  window.addEventListener('load', reportHeight);
+  window.addEventListener('resize', reportHeight);
+  document.addEventListener('DOMContentLoaded', reportHeight);
+  for (var i = 0; i < document.images.length; i++) {
+    document.images[i].addEventListener('load', reportHeight);
+    document.images[i].addEventListener('error', reportHeight);
+  }
+  setTimeout(reportHeight, 300);
+  setTimeout(reportHeight, 1200);
+</script>
+</body>
+</html>''';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: _height,
+      child: WebViewWidget(controller: _controller),
     );
   }
 }
@@ -1650,6 +1989,7 @@ class EmailMessage {
     required this.snippet,
     required this.receivedAt,
     required this.bodyPlain,
+    required this.bodyHtml,
     required this.rawJson,
   });
 
@@ -1660,6 +2000,10 @@ class EmailMessage {
   final String snippet;
   final DateTime receivedAt;
   final String bodyPlain;
+
+  /// The email's original HTML body (with its own inline styles), or null if
+  /// the message is plain-text only. Used to render the email like Gmail does.
+  final String? bodyHtml;
   final Map<String, dynamic> rawJson;
 
   factory EmailMessage.fromGmail(gmail.Message message) {
@@ -1671,6 +2015,7 @@ class EmailMessage {
     final rawBody = extractPlainText(message.payload) ??
         '(No plain text body found in this message.)';
     final bodyPlain = stripForwardingHeader(rawBody);
+    final bodyHtml = extractHtml(message.payload);
 
     return EmailMessage(
       id: message.id ?? '',
@@ -1680,6 +2025,7 @@ class EmailMessage {
       snippet: message.snippet ?? '',
       receivedAt: receivedAt,
       bodyPlain: bodyPlain,
+      bodyHtml: (bodyHtml != null && bodyHtml.trim().isNotEmpty) ? bodyHtml : null,
       rawJson: message.toJson(),
     );
   }
@@ -1760,6 +2106,32 @@ String? extractPlainText(gmail.MessagePart? part) {
   return null;
 }
 
+/// Pulls the text/html body out of a (possibly multipart) Gmail message,
+/// preferring the richest HTML part. Returns null if the message has no HTML.
+String? extractHtml(gmail.MessagePart? part) {
+  if (part == null) return null;
+
+  if (part.mimeType == 'text/html') {
+    final data = part.body?.data;
+    if (data != null) {
+      try {
+        return decodeBase64Url(data);
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  for (final subPart in part.parts ?? const <gmail.MessagePart>[]) {
+    final extracted = extractHtml(subPart);
+    if (extracted != null && extracted.trim().isNotEmpty) {
+      return extracted;
+    }
+  }
+
+  return null;
+}
+
 String decodeBase64Url(String data) {
   final normalized = base64Url.normalize(data);
   return utf8.decode(base64Url.decode(normalized));
@@ -1815,8 +2187,8 @@ class _MainShellState extends State<MainShell> {
 
   static const _autoSyncInterval = Duration(minutes: 15);
 
-  String get _userId =>
-      FirebaseAuth.instance.currentUser?.uid ?? widget.account.id;
+  // Stable Google account id — the single canonical user key (see _goToInbox).
+  String get _userId => widget.account.id;
 
   /// Public — called via app_keys.onSwitchTab by NotificationBannerService
   /// and notification cards to switch the bottom-nav tab without importing main.dart.
@@ -1876,6 +2248,8 @@ class _MainShellState extends State<MainShell> {
           builder: (_) => SubscriptionDetailScreen(
             subscription: subscription,
             userId: _userId,
+            onOpenEmail: (ctx, id) =>
+                openEmailInApp(ctx, widget.gmailService, id),
           ),
         ),
       );
@@ -1936,7 +2310,12 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      DashboardScreen(account: widget.account, userId: _userId, onSyncNow: _runSilentSync),
+      DashboardScreen(
+        account: widget.account,
+        userId: _userId,
+        onSyncNow: _runSilentSync,
+        onOpenEmail: (ctx, id) => openEmailInApp(ctx, widget.gmailService, id),
+      ),
       EmailListScreen(gmailService: widget.gmailService),
       NotificationsScreen(userId: _userId),
       SettingsScreen(onSignOut: _signOut, userId: _userId, onSyncNow: _runSilentSync),
